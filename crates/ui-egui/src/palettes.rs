@@ -187,6 +187,13 @@ pub fn toolsets(app: &mut CadApp, ui: &mut egui::Ui) {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 let groups: &[(&str, &[Tool], &[Tool])] = if app.ui.toolset_tab == "Drafting" { DRAFTING } else { MODELING };
                 for (name, large, small) in groups {
+                    // Commands the host page switched off or locked are left out, and a group
+                    // with none left is not shown at all.
+                    let offered = |tools: &[Tool]| tools.iter().copied().filter(|(_, cmd, _)| !cadcraft_engine::hostlock::hidden(cmd)).collect::<Vec<Tool>>();
+                    let (large, small) = (&offered(large)[..], &offered(small)[..]);
+                    if large.is_empty() && small.is_empty() {
+                        continue;
+                    }
                     let collapsed = app.ui.collapsed_groups.iter().any(|g| g == name);
                     // Header.
                     let (hr, hresp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
@@ -394,6 +401,10 @@ pub(crate) fn layers_section(app: &mut CadApp, ui: &mut egui::Ui) {
             (Icon::LayerLock, "laylck", "Lock Layer"),
             (Icon::Unlock, "layulk", "Unlock Layer"),
         ] {
+            // A command the host page switched off or locked has no button.
+            if cadcraft_engine::hostlock::hidden(c) {
+                continue;
+            }
             if icons::button(ui, icon, 26.0, tip, false).clicked() {
                 cmd = Some(c);
             }

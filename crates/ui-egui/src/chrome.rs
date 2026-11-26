@@ -87,15 +87,22 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
             let size = 26.0;
             let mut clicked = None;
             let mac = ui.ctx().os().is_mac();
-            let widths: Vec<_> = TOOLBAR.iter().map(|group| group.len() as f32 * (size + 6.0) - 6.0).collect();
+            // Commands the host page switched off or locked are left out, and so are the groups
+            // that end up empty.
+            let toolbar: Vec<Vec<&(Icon, &str, &str, Option<&str>)>> = TOOLBAR
+                .iter()
+                .map(|group| group.iter().filter(|(_, cmd, _, _)| !cadcraft_engine::hostlock::hidden(cmd)).collect::<Vec<_>>())
+                .filter(|group| !group.is_empty())
+                .collect();
+            let widths: Vec<_> = toolbar.iter().map(|group| group.len() as f32 * (size + 6.0) - 6.0).collect();
             let available = (row.right() - 12.0 - x).max(0.0);
             let Some(fit) = craft_ui::layout::fit_toolbar(&widths, available, 24.0, 30.0) else {
                 // Very small windows still expose the complete command row by scrolling.
                 ui.scope_builder(egui::UiBuilder::new().max_rect(row.shrink2(vec2(4.0, 0.0))), |ui| {
                     egui::ScrollArea::horizontal().id_salt("toolbar_small").show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            for group in TOOLBAR {
-                                for (icon, cmd, tip, _) in *group {
+                            for group in &toolbar {
+                                for (icon, cmd, tip, _) in group.iter().copied() {
                                     if icons::button(ui, *icon, size, tip, false).clicked() {
                                         clicked = Some(*cmd);
                                     }
@@ -111,8 +118,8 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
                 return;
             };
             for (index, _) in &fit.shown {
-                let Some(group) = TOOLBAR.get(*index) else { continue };
-                for (icon, cmd, label, shortcut) in group.iter() {
+                let Some(group) = toolbar.get(*index) else { continue };
+                for (icon, cmd, label, shortcut) in group.iter().copied() {
                     let br = Rect::from_min_size(pos2(x, row.center().y - size / 2.0), vec2(size, size));
                     let resp = ui.interact(br, ui.scope_id().with(("tb", *cmd)), Sense::click());
                     if resp.hovered() {
@@ -143,11 +150,11 @@ pub fn title_and_toolbar(app: &mut CadApp, ui: &mut egui::Ui) {
                 icons::describe_control(ui, &response, "More toolbar commands", None, false);
                 egui::Popup::menu(&response).show(|ui| {
                     for (position, index) in fit.overflow.iter().enumerate() {
-                        let Some(group) = TOOLBAR.get(*index) else { continue };
+                        let Some(group) = toolbar.get(*index) else { continue };
                         if position > 0 {
                             ui.separator();
                         }
-                        for (_, command, label, _) in *group {
+                        for (_, command, label, _) in group.iter().copied() {
                             let response = ui.button(crate::i18n::t(label));
                             crate::control::record_widget(ui, &response, label, "button", None);
                             if response.clicked() {
@@ -175,13 +182,17 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
         let ib = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
         icons::paint(ui.painter(), ib.shrink(1.0), Icon::Switcher, false);
         x += 24.0;
-        let plus = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
-        let presp = ui.interact(plus, ui.scope_id().with("tab+"), Sense::click());
-        icons::paint(ui.painter(), plus.shrink(2.0), Icon::Plus, false);
-        icons::describe_control(ui, &presp, "New Drawing", None, false);
-        if presp.on_hover_text(crate::tl!("New Drawing")).clicked() {
-            app.start("new");
-            app.ui.start_tab = false;
+        // Under a host page's lock the page's drawing is the only one: no "+", no Start tab, no ✕.
+        let host_locked = cadcraft_engine::hostlock::current().is_some();
+        if !host_locked {
+            let plus = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
+            let presp = ui.interact(plus, ui.scope_id().with("tab+"), Sense::click());
+            icons::paint(ui.painter(), plus.shrink(2.0), Icon::Plus, false);
+            icons::describe_control(ui, &presp, "New Drawing", None, false);
+            if presp.on_hover_text(crate::tl!("New Drawing")).clicked() {
+                app.start("new");
+                app.ui.start_tab = false;
+            }
         }
         x += 24.0;
         // `label` is the drawing's name; `dirty` adds the unsaved-changes mark, kept visible when a
@@ -230,17 +241,27 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
                 x += w;
                 (resp.clicked(), close, resp)
             };
-        let (c, _, _) =
-            tab(ui, crate::tl!("Start"), false, app.ui.start_tab || app.session.docs.is_empty(), false, 110.0, ui.scope_id().with("tab_start"));
-        if c {
-            app.ui.start_tab = true;
+        // The Start tab stays while no drawing is open (before the page's first open).
+        if !host_locked || app.session.docs.is_empty() {
+            let (c, _, _) = tab(
+                ui,
+                crate::tl!("Start"),
+                false,
+                app.ui.start_tab || app.session.docs.is_empty(),
+                false,
+                110.0,
+                ui.scope_id().with("tab_start"),
+            );
+            if c && !host_locked {
+                app.ui.start_tab = true;
+            }
         }
         let mut switch_to = None;
         let mut close = None;
         let titles: Vec<(usize, String, bool, bool)> =
             app.session.docs.iter().enumerate().map(|(i, d)| (i, d.title.clone(), d.is_dirty(), i == app.session.active)).collect();
         for (i, title, dirty, active) in titles {
-            let (c, x, resp) = tab(ui, &title, dirty, active && !app.ui.start_tab, true, 170.0, ui.scope_id().with(("tab", i)));
+            let (c, x, resp) = tab(ui, &title, dirty, active && !app.ui.start_tab, !host_locked, 170.0, ui.scope_id().with(("tab", i)));
             crate::shortcut_menus::attach(app, &resp, |app| crate::shortcut_menus::drawing_tab_entries(app, i));
             if c {
                 switch_to = Some(i);

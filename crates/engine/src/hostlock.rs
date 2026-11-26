@@ -4,8 +4,9 @@
 //! desktop app, the CLI and the upstream web build are not affected):
 //!
 //! - **Document entry and exit.** The commands that open or create a drawing, store it, print or
-//!   export it ([`LOCKED`], plus the interface's `ui.open`-style ids) never run: the host page owns
-//!   those. Editing inside the drawing is not touched, even when it picks a local file (INSERT,
+//!   export it, or close it ([`LOCKED`], plus the interface's `ui.open`-style ids) never run: the host page owns
+//!   those; the drawing the host opened is the only one, and the user cannot close it or leave it
+//!   for the Start tab or a new drawing (the interface hides those controls too). Editing inside the drawing is not touched, even when it picks a local file (INSERT,
 //!   IMAGE). `policy.overrides` of the host's open message can switch any other command off
 //!   (`false`) or back on; a locked command stays locked whatever the policy says.
 //! - **Read only.** With [`Lock::read_only`] only the commands on [`READ_ONLY_OK`] (view, query,
@@ -84,6 +85,8 @@ pub enum Grade {
 /// Engine command ids; the interface's ids are in [`is_locked`].
 pub const LOCKED: &[&str] = &[
     "new",
+    "close",
+    "closeall",
     "open",
     "xopen",
     "qsave",
@@ -110,8 +113,9 @@ pub const LOCKED: &[&str] = &[
 ];
 
 /// The interface's own commands that open, store, print or leave: `ui.open`, `ui.saveas`,
-/// `ui.newtemplate`, `ui.sample`, `ui.quit`, File ▸ Open Recent and the update check.
-const LOCKED_UI: &[&str] = &["ui.open", "ui.saveas", "ui.newtemplate", "ui.sample", "ui.quit", "ui.updates.check"];
+/// `ui.newtemplate`, `ui.sample`, `ui.quit`, `ui.start` (the Start tab, a way out of the drawing),
+/// File ▸ Open Recent and the update check.
+const LOCKED_UI: &[&str] = &["ui.open", "ui.saveas", "ui.newtemplate", "ui.sample", "ui.quit", "ui.start", "ui.updates.check"];
 
 /// The prefix of File ▸ Open Recent's items (`ui.recent.<n>`, `ui.recent.clear`).
 const LOCKED_UI_PREFIX: &str = "ui.recent.";
@@ -124,8 +128,6 @@ pub fn is_locked(id: &str) -> bool {
 /// Commands that change nothing in the drawing and open no file, and run in a read-only drawing:
 /// view, selection, queries, copy, measure and the settings that only steer the pointer.
 pub const READ_ONLY_OK: &[&str] = &[
-    "close",
-    "closeall",
     "document.switch",
     "document.bytes",
     "copyclip",
@@ -355,6 +357,7 @@ mod tests {
             assert!(refusal("ui.saveas").is_some());
             assert!(refusal("ui.recent.3").is_some());
             assert!(refusal("plot").is_some());
+            assert!(refusal("close").is_some() && refusal("closeall").is_some() && refusal("ui.start").is_some());
             assert!(hidden("open") && hidden("ui.recent.clear"));
             // Editing is not touched, even when it picks a file.
             assert_eq!(refusal("line"), None);

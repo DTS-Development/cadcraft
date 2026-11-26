@@ -171,6 +171,11 @@ impl CadApp {
     }
 
     fn begin_close(&mut self, uids: Vec<u64>) {
+        // A host page's drawing is the only one and the page owns it: the user cannot close it.
+        if let Some(why) = cadcraft_engine::hostlock::refusal("close") {
+            self.set_status(why);
+            return;
+        }
         if self.closing.is_some() {
             // A prompt is already open; it has to be answered first.
             return;

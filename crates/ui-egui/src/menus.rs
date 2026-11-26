@@ -737,7 +737,9 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
             add(menu, label, id, *sc, enabled);
         }
     }
-    if let Some((_, file)) = out.iter_mut().find(|(m, _)| m == "File") {
+    // Open Recent only holds locked items under a host page's lock: no empty submenu is left.
+    let recent_shown = cadcraft_engine::hostlock::current().is_none();
+    if let Some((_, file)) = out.iter_mut().find(|(m, _)| m == "File").filter(|_| recent_shown) {
         let at = file.iter().position(|e| matches!(e, Entry::Item { id, .. } if id == "open")).map_or(0, |i| i + 1);
         file.insert(at, Entry::Sub { label: OPEN_RECENT.into(), children: recent_entries(app) });
     }

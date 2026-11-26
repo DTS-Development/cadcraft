@@ -19,6 +19,10 @@ const RECENT: usize = 8;
 const LINES: &[usize] = &[0, 1, 3, 5, 8, 12];
 
 fn item(app: &CadApp, id: &str, label: Option<&str>) -> Option<Entry> {
+    // A command the host page switched off or locked is not offered.
+    if cadcraft_engine::hostlock::hidden(id) {
+        return None;
+    }
     let spec = find_command(id).map(|s| (s.label, s.shortcut, (s.enabled)(&app.session).is_ok()));
     let ui = crate::menus::UI_COMMANDS.iter().find(|c| c.0 == id).map(|c| (c.1, c.3, true));
     let (default, shortcut, enabled) = spec.or(ui)?;
@@ -33,7 +37,7 @@ fn action(label: &str, id: String, enabled: bool) -> Entry {
 /// An item running `command` with `params`, when the command exists.
 fn run(label: &str, command: &str, params: Value) -> Option<Entry> {
     let known = find_command(command).is_some() || crate::menus::is_ui_command(command);
-    known.then(|| action(label, format!("run:{command}:{params}"), true))
+    (known && !cadcraft_engine::hostlock::hidden(command)).then(|| action(label, format!("run:{command}:{params}"), true))
 }
 
 fn push(groups: &mut Vec<Vec<Entry>>, group: Vec<Entry>) {
@@ -50,6 +54,7 @@ pub fn command_line_entries(app: &CadApp) -> Vec<Vec<Entry>> {
         .session
         .recent_commands(RECENT)
         .iter()
+        .filter(|id| !cadcraft_engine::hostlock::hidden(id))
         .filter_map(|id| find_command(id))
         .map(|c| Entry::Item { label: c.id.to_ascii_uppercase(), id: c.id.to_string(), shortcut: None, enabled: (c.enabled)(&app.session).is_ok() })
         .collect();
@@ -84,7 +89,10 @@ pub fn drawing_tab_entries(app: &CadApp, index: usize) -> Vec<Vec<Entry>> {
         action("Close", format!("drawing:close:{index}"), true),
         action("Close All Other Drawings", format!("drawing:closeothers:{index}"), others),
     ];
-    push(&mut groups, close);
+    // Under a host page's lock the drawing cannot be closed.
+    if cadcraft_engine::hostlock::refusal("close").is_none() {
+        push(&mut groups, close);
+    }
     groups.push(vec![action("Copy Full File Path", format!("drawing:copypath:{index}"), path.is_some())]);
     groups
 }

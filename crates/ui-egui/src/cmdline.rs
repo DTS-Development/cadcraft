@@ -185,6 +185,9 @@ fn suggestions(prefix: &str, is_own_command: &dyn Fn(&str) -> bool) -> Vec<Sugge
         }
     }
 
+    // Commands the host page switched off or locked are not offered (the lock is in force only
+    // under a host page).
+    out.retain(|s| !cadcraft_engine::hostlock::hidden(&s.id.to_ascii_lowercase()));
     out.truncate(8);
     out
 }
@@ -778,6 +781,19 @@ mod tests {
 
     fn press(app: &mut CadApp, ctx: &egui::Context, at: Pos2, pressed: bool) {
         frame(app, ctx, vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::default() }]);
+    }
+
+    /// AutoComplete leaves out a command the host page switched off, and offers it again without the lock.
+    #[test]
+    fn autocomplete_leaves_out_a_command_the_host_switched_off() {
+        use cadcraft_engine::hostlock::{self, Lock};
+        let has = |p: &str, id: &str| suggestions(p, &|_| false).iter().any(|s| s.id == id);
+        hostlock::install(None);
+        assert!(has("lin", "LINE"));
+        hostlock::install(Some(Lock { overrides: [("line".to_string(), false)].into(), ..Lock::default() }));
+        assert!(!has("lin", "LINE") && !has("l", "LINE"));
+        assert!(has("circl", "CIRCLE"));
+        hostlock::install(None);
     }
 
     /// A Greek-layout prefix completes like its Latin keys; a prefix in another script is matched

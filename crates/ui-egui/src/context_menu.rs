@@ -66,6 +66,10 @@ pub const DIM_STYLE: &str = "dimstyle:";
 pub const DIM_PRECISION: &str = "dimprecision:";
 
 fn item(app: &CadApp, id: &str, label: Option<&str>) -> Option<Entry> {
+    // A command the host page switched off or locked is not offered.
+    if cadcraft_engine::hostlock::hidden(id) {
+        return None;
+    }
     let spec = find_command(id)?;
     Some(Entry::Item {
         label: label.unwrap_or(spec.label).to_string(),
@@ -95,7 +99,7 @@ fn push(groups: &mut Vec<Vec<Entry>>, group: Vec<Entry>) {
 pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
     let mut groups = Vec::new();
     let mut first = Vec::new();
-    if let Some(last) = app.session.last_command.as_deref().and_then(find_command) {
+    if let Some(last) = app.session.last_command.as_deref().filter(|id| !cadcraft_engine::hostlock::hidden(id)).and_then(find_command) {
         let label = crate::tf!("Repeat {command}", command = last.id.to_ascii_uppercase());
         first.push(Entry::Item { label, id: last.id.to_string(), shortcut: None, enabled: (last.enabled)(&app.session).is_ok() });
     }
@@ -103,6 +107,7 @@ pub fn entries(app: &CadApp) -> Vec<Vec<Entry>> {
         .session
         .recent_commands(RECENT)
         .iter()
+        .filter(|id| !cadcraft_engine::hostlock::hidden(id))
         .filter_map(|id| find_command(id))
         .map(|c| Entry::Item { label: c.id.to_ascii_uppercase(), id: c.id.to_string(), shortcut: None, enabled: (c.enabled)(&app.session).is_ok() })
         .collect();
@@ -182,6 +187,9 @@ pub fn object_entries(app: &CadApp) -> Vec<Entry> {
 /// or attribute definition; `None` otherwise, so the command line entry stands in.
 fn edit_text_window_entry(app: &CadApp) -> Option<Entry> {
     use cadcraft_engine::doc::EntityKind;
+    if cadcraft_engine::hostlock::hidden("textedit") {
+        return None;
+    }
     let sel = app.session.selection();
     if sel.len() != 1 {
         return None;

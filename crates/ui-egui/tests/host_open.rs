@@ -112,7 +112,10 @@ fn byte_requests_answer_only_for_the_drawing_the_host_opened() {
 fn closing_the_hosts_drawing_leaves_nothing_to_hand_out() {
     let mut app = app();
     let a = open(&mut app, "a.dxf", &dxf(1), plain());
+    // The user can no longer close it, so the drawing is closed behind the lock here.
+    let lock = hostlock::install(None);
     app.session.execute("closeall", &json!({})).expect("closeall");
+    hostlock::install(lock);
     assert_eq!(app.host_bytes(a, false).unwrap_err(), "not-ready");
     assert!(!app.host_only(a), "an unknown drawing closes nothing");
 }
@@ -182,4 +185,59 @@ fn keep_uids_restores_the_active_drawing_it_names() {
     assert!(app.session.keep_uids(&uids[..2], Some(a)));
     assert_eq!(app.session.docs.len(), 2);
     assert_eq!(app.session.state().expect("active").uid, a);
+}
+
+/// The page's drawing is the only one: the user's ways to close it (tab ✕, the close commands,
+/// the tab's menu) do nothing, and the menus leave out Close and the empty Open Recent.
+#[test]
+fn the_user_cannot_close_the_hosts_drawing() {
+    use cadcraft_ui_egui::menus::{self, Entry};
+    let mut app = app();
+    let a = open(&mut app, "a.dxf", &dxf(1), plain());
+    app.request_close(None);
+    app.request_close_all();
+    app.request_close_others(0);
+    assert!(app.session.execute("close", &json!({})).is_err());
+    assert!(app.session.execute("closeall", &json!({})).is_err());
+    assert!(menus::run_ui_command(&mut app, "ui.start", &json!(null)).is_some_and(|r| r.is_err()));
+    assert!(app.host_has(a) && app.session.docs.len() == 1);
+    let file = menus::tree(&app).into_iter().find(|(m, _)| m == "File").map(|(_, e)| e).unwrap_or_default();
+    let label = |e: &Entry| match e {
+        Entry::Item { label, .. } | Entry::Sub { label, .. } => label.clone(),
+    };
+    assert!(!file.iter().any(|e| label(e) == "Open Recent" || label(e) == "Close"), "{:?}", file.iter().map(label).collect::<Vec<_>>());
+    // The page's own open still replaces the drawing.
+    let b = open(&mut app, "b.dxf", &dxf(2), plain());
+    assert!(app.host_has(b) && !app.host_has(a));
+    // Without a lock everything is as before.
+    hostlock::install(None);
+    let file = menus::tree(&app).into_iter().find(|(m, _)| m == "File").map(|(_, e)| e).unwrap_or_default();
+    assert!(file.iter().any(|e| label(e) == "Open Recent"));
+    app.request_close(None);
+    assert!(app.session.docs.is_empty());
+}
+
+/// A command the page's menu policy switched off is offered nowhere: not the toolbar, the tool
+/// sets, the right-click menus or AutoComplete. Without a policy they all stay.
+#[test]
+fn a_command_the_policy_switched_off_is_hidden_everywhere() {
+    use cadcraft_ui_egui::context_menu;
+    let mut app = app();
+    let ids = |groups: &[Vec<cadcraft_ui_egui::menus::Entry>]| -> Vec<String> {
+        fn walk(e: &cadcraft_ui_egui::menus::Entry, out: &mut Vec<String>) {
+            match e {
+                cadcraft_ui_egui::menus::Entry::Item { id, .. } => out.push(id.clone()),
+                cadcraft_ui_egui::menus::Entry::Sub { children, .. } => children.iter().for_each(|c| walk(c, out)),
+            }
+        }
+        let mut out = Vec::new();
+        groups.iter().flatten().for_each(|e| walk(e, &mut out));
+        out
+    };
+    open(&mut app, "a.dxf", &dxf(1), plain());
+    app.session.execute("line", &json!({"points": [[0, 0], [1, 1]]})).expect("line");
+    assert!(ids(&context_menu::entries(&app)).iter().any(|i| i == "zoom.extents" || i == "copyclip"));
+    let (lock, view) = (Lock { read_only: false, overrides: [("copyclip".to_string(), false)].into() }, HostView::default());
+    open(&mut app, "b.dxf", &dxf(1), (lock, view));
+    assert!(!ids(&context_menu::entries(&app)).iter().any(|i| i == "copyclip"));
 }

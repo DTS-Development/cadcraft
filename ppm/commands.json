@@ -1056,7 +1056,7 @@
     },
     {
       "grades": {
-        "builder": "on"
+        "builder": "locked"
       },
       "id": "close",
       "label": "Close",
@@ -1068,7 +1068,7 @@
     },
     {
       "grades": {
-        "builder": "on"
+        "builder": "locked"
       },
       "id": "closeall",
       "label": "Close All",
@@ -5462,7 +5462,7 @@
     },
     {
       "grades": {
-        "builder": "on"
+        "builder": "locked"
       },
       "id": "ui.start",
       "label": "Start",
