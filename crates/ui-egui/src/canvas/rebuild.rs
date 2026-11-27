@@ -17,11 +17,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use cadcraft_color::Rgb;
+#[cfg(not(target_arch = "wasm32"))]
 use cadcraft_doc::{Drawing, Space};
 use cadcraft_geom::{Bounds2, Vec2};
-use cadcraft_render::{DisplayList, Kind, Options};
+use cadcraft_render::DisplayList;
+#[cfg(not(target_arch = "wasm32"))]
+use cadcraft_render::{Kind, Options};
 
 /// What a build needs: the drawing (shared, never copied), the space and the options.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct Request {
     pub doc: Arc<Drawing>,
     pub space: Space,
@@ -32,6 +36,7 @@ pub(super) struct Request {
 
 /// How to convert the list for the GPU: the view the vertex origin is chosen for and the
 /// background the colours resolve against (paper when the list is a layout's sheet).
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct MeshRequest {
     pub view_center: Vec2,
     pub view_height: f64,
@@ -100,6 +105,7 @@ impl Job {
 
 /// Build `req` on the calling thread; `None` once it has been cancelled (the partial list is
 /// thrown away, and no vertex data is made for it).
+#[cfg(not(target_arch = "wasm32"))]
 fn run(req: Request) -> Option<Built> {
     let t0 = crate::now_ms();
     let list = cadcraft_render::build(&req.doc, &req.space, &req.opts);
@@ -160,12 +166,7 @@ pub(super) fn spawn(mut req: Request, key: super::ListKey, window: Option<Bounds
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(super) fn spawn(_req: Request, _key: super::ListKey, _window: Option<Bounds2>, _ctx: &egui::Context) -> Option<Job> {
-    None
-}
-
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
 

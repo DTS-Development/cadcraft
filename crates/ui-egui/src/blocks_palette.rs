@@ -558,6 +558,7 @@ fn build_within(d: &Drawing, ents: &[&Entity], mut opts: Options, cancel: &Arc<A
 }
 
 /// What is left of `deadline` after `spent` (still `None` where there is no deadline).
+#[cfg(any(not(target_arch = "wasm32"), test))]
 fn left(deadline: Option<Duration>, spent: Duration) -> Option<Duration> {
     deadline.map(|d| d.saturating_sub(spent))
 }

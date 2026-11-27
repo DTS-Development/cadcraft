@@ -1,5 +1,7 @@
 use super::viewport::{split_viewport, stencil_clip};
-use super::{Bounds2, CadApp, DisplayList, Handle, ListKey, Rgb, Tokens, Vec2, Xf, rebuild, same_content};
+use super::{Bounds2, CadApp, DisplayList, Handle, ListKey, Vec2, Xf, rebuild, same_content};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{Rgb, Tokens};
 
 /// Primitives of `list` sorted by entity handle, built on the first highlight after each list
 /// rebuild. Highlighting the hovered entity used to scan every primitive on every frame: ~2.5 ms
@@ -154,6 +156,10 @@ pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], c
         skip_viewport: split,
         cancel: None,
     };
+    // The web build has no threads: it rebuilds on this thread, below.
+    #[cfg(target_arch = "wasm32")]
+    let _ = (ctx, view_only);
+    #[cfg(not(target_arch = "wasm32"))]
     if view_only {
         let t = Tokens::get();
         let mesh = app.canvas.gpu.is_some().then(|| rebuild::MeshRequest {

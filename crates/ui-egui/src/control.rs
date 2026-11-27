@@ -743,11 +743,14 @@ fn save_pathless_screenshot(img: &image::RgbaImage, token: u64) -> std::io::Resu
     for _ in 0..64 {
         let path = dir.join(format!("cadcraft-shot-{token}-{}.png", next_pathless_nonce()));
         match create_private_file(&path) {
-            Ok(mut file) => {
-                let written = write_screenshot_png(img, &mut file).and_then(|()| file.flush());
+            Ok(file) => {
+                // The file is closed when the block ends, before a partial one is removed.
+                let written = {
+                    let mut file = file;
+                    write_screenshot_png(img, &mut file).and_then(|()| file.flush())
+                };
                 if let Err(e) = written {
                     // The reply carries no path on failure, so nobody else could remove the partial file.
-                    drop(file);
                     let _ = std::fs::remove_file(&path);
                     return Err(e);
                 }
