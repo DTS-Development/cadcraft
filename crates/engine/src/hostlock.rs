@@ -57,6 +57,12 @@ pub fn current() -> Option<Lock> {
     LOCK.with(|l| l.borrow().clone())
 }
 
+/// Is a lock in force? The same as `current().is_some()` without copying the lock (the interface
+/// asks every frame).
+pub fn is_in_force() -> bool {
+    LOCK.with(|l| l.borrow().is_some())
+}
+
 /// Run `f` as the host page itself: its menu overrides do not apply (they steer the user's menus,
 /// not what the page asks for), but a read-only drawing still refuses what edits it. With no
 /// lock in force `f` runs as it would anyway.
@@ -305,6 +311,14 @@ mod tests {
         let r = f();
         install(before);
         r
+    }
+
+    /// `is_in_force` agrees with `current` without copying the lock.
+    #[test]
+    fn is_in_force_follows_the_installed_lock() {
+        assert!(!is_in_force());
+        with_lock(Lock::default(), || assert!(is_in_force() && current().is_some()));
+        assert!(!is_in_force() && current().is_none());
     }
 
     /// Every command is on exactly one list the lock reads, so a command added later cannot run

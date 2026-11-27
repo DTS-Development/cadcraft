@@ -42,9 +42,14 @@ pub fn editable_blocks(d: &Drawing) -> Vec<String> {
     names
 }
 
+/// Whether the Open in Block Editor dialog offers Cancel (it closes the drawing): not under a host lock.
+fn cancel_offered() -> bool {
+    !cadcraft_engine::hostlock::is_in_force()
+}
+
 /// Opening a drawing with authoring elements (a dynamic block's own drawing) asks whether to
 /// open it in the Block Editor, as AutoCAD does: Yes edits the drawing itself in the Block
-/// Editor, No opens it as usual, Cancel closes it again.
+/// Editor, No opens it as usual, Cancel closes it again (not offered under a host lock).
 pub fn authoring_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let name = app
         .session
@@ -72,7 +77,9 @@ pub fn authoring_dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) 
                 if ui.button(crate::tl!("No")).clicked() {
                     choice = Some("no");
                 }
-                if ui.button(crate::tl!("Cancel")).clicked() {
+                // Cancel closes the drawing, which a host lock refuses (the host owns the document):
+                // there the choice is Yes or No only.
+                if cancel_offered() && ui.button(crate::tl!("Cancel")).clicked() {
                     choice = Some("cancel");
                 }
             });
@@ -313,5 +320,39 @@ fn run(app: &mut CadApp, save: Option<bool>) -> bool {
             app.bedit.error = Some(e);
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod authoring_tests {
+    use super::*;
+    use cadcraft_engine::Session;
+    use cadcraft_engine::hostlock::{self, Lock};
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    use crate::Services;
+
+    /// The buttons the Open in Block Editor dialog shows: (Yes, No, Cancel).
+    fn buttons(lock: Option<Lock>) -> (bool, bool, bool) {
+        let earlier = hostlock::install(lock);
+        let app = CadApp::new(Session::new(), Services::default());
+        let mut harness = Harness::builder().with_size(vec2(800.0, 400.0)).build_ui_state(
+            |ui, (app, open): &mut (CadApp, bool)| authoring_dialog(app, ui.ctx(), open),
+            (app, true),
+        );
+        harness.run();
+        let shown = |l: &str| harness.query_by_role_and_label(Role::Button, l).is_some();
+        let r = (shown("Yes"), shown("No"), shown("Cancel"));
+        hostlock::install(earlier);
+        r
+    }
+
+    /// Cancel closes the drawing, which a host lock refuses, so a locked page is not offered it.
+    #[test]
+    fn cancel_is_not_offered_under_a_host_lock() {
+        assert_eq!(buttons(None), (true, true, true), "no lock: as before");
+        assert_eq!(buttons(Some(Lock::default())), (true, true, false), "host lock: Yes and No only");
     }
 }

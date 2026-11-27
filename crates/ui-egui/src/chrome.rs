@@ -183,7 +183,7 @@ pub fn file_tabs(app: &mut CadApp, ui: &mut egui::Ui) {
         icons::paint(ui.painter(), ib.shrink(1.0), Icon::Switcher, false);
         x += 24.0;
         // Under a host page's lock the page's drawing is the only one: no "+", no Start tab, no ✕.
-        let host_locked = cadcraft_engine::hostlock::current().is_some();
+        let host_locked = cadcraft_engine::hostlock::is_in_force();
         if !host_locked {
             let plus = Rect::from_min_size(pos2(x, r.top() + 4.0), vec2(18.0, 18.0));
             let presp = ui.interact(plus, ui.scope_id().with("tab+"), Sense::click());

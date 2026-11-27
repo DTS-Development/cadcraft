@@ -10,7 +10,7 @@ use crate::{CadApp, HostView};
 /// A link to `url`, or only its text when a host page holds the app (an external link leaves the
 /// document, which the lock keeps with the host).
 pub(crate) fn link(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, url: &str) -> egui::Response {
-    if hostlock::current().is_some() { ui.label(text) } else { ui.hyperlink_to(text, url) }
+    if hostlock::is_in_force() { ui.label(text) } else { ui.hyperlink_to(text, url) }
 }
 
 /// Why a host page's file is not opened, or `None` for a DXF: the name must end in `.dxf` and the
