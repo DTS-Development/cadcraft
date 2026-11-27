@@ -70,6 +70,7 @@ fn first_text(d: &Drawing) -> Option<String> {
     d.model.iter().find_map(|e| if let EntityKind::Text(t) = &e.kind { Some(t.value.clone()) } else { None })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn first_table(d: &Drawing) -> Option<Table> {
     d.model.iter().find_map(|e| if let EntityKind::Table(t) = &e.kind { Some(t.clone()) } else { None })
 }

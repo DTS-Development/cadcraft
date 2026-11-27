@@ -1503,6 +1503,7 @@ fn dimension_overrides_roundtrip_as_dstyle_xdata() {
 }
 
 /// A drawing with `n` lines, circles and polylines on a grid (issue #57's tests).
+#[cfg(not(target_arch = "wasm32"))]
 fn many_entities(n: usize) -> Drawing {
     let mut d = Drawing::new_imperial();
     for i in 0..n {

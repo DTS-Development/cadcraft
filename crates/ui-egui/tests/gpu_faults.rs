@@ -2,6 +2,9 @@
 //! are autosaved at once instead of SAVETIME minutes later, and a notice says what happened.
 //! SAVEFILEPATH is process-wide, so everything runs in one test.
 
+// Autosave and the fault hook exist only where there is a file system (not the web build).
+#![cfg(not(target_arch = "wasm32"))]
+
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::{IoHooks, set_io};
 use cadcraft_engine::doc::Drawing;

@@ -865,6 +865,7 @@ mod tests {
     /// The system interface font loaded: the first installed one, and for Vietnamese the first
     /// installed one with its letters (a later one when the first lacks them), including one
     /// found away from the candidates' own paths (a NixOS store path).
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_vietnamese_interface_takes_the_first_installed_font_with_its_letters() {
         use std::path::{Path, PathBuf};

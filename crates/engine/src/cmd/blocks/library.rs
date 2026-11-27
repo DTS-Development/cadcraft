@@ -382,6 +382,7 @@ mod tests {
     }
 
     /// A list that could not be written stays the list of this session, whatever the file says.
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_failed_write_keeps_the_list_in_memory() {
         let dir = std::env::temp_dir().join(format!("cadcraft-library-list-{}", std::process::id()));

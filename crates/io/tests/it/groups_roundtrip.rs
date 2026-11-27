@@ -1,12 +1,11 @@
 //! Groups (#417) survive a DWG round trip through the DXF bridge (the DXF round trip is in
 //! `tables_objects_roundtrip`).
 
-use cadcraft_doc::{Common, Drawing, EntityKind, Group, Line, Space};
-use cadcraft_geom::Vec3;
-
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn groups_survive_dwg_round_trip() {
+    use cadcraft_doc::{Common, Drawing, EntityKind, Group, Line, Space};
+    use cadcraft_geom::Vec3;
     cadcraft_io::dwg_worker::allow_in_process();
     let mut d = Drawing::new_imperial();
     let mut line = |x: f64| {

@@ -2,6 +2,9 @@
 //! Open makes an unsaved copy whose file stays until it is saved, Discard deletes the file.
 //! SAVETIME and SAVEFILEPATH are process-wide, so everything runs in one test.
 
+// Autosave and the fault hook exist only where there is a file system (not the web build).
+#![cfg(not(target_arch = "wasm32"))]
+
 use cadcraft_engine::Session;
 use cadcraft_engine::autosave;
 use cadcraft_engine::cmd::file::{IoHooks, set_io};

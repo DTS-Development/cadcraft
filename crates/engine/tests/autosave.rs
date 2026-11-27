@@ -1,6 +1,9 @@
 //! Autosave: SAVETIME timing, which drawings are written, files deleted on save and close, and
 //! the files Drawing Recovery offers after a crash (#406, docs/gaps.md F4).
 
+// Autosave writes files, which the web build has no folder for.
+#![cfg(not(target_arch = "wasm32"))]
+
 use std::time::{Duration, SystemTime};
 
 use cadcraft_engine::Session;

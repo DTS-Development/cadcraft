@@ -44,6 +44,7 @@ pub fn current() -> Option<PathBuf> {
 mod tests {
     use super::platform;
     use std::ffi::OsString;
+    #[cfg(any(unix, windows))]
     use std::path::PathBuf;
 
     fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {

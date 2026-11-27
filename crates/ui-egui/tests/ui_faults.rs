@@ -2,6 +2,9 @@
 //! app says so and writes a report, and a panic that keeps coming back leaves only a way to close
 //! with the recovery copies kept. The panic hook is process-wide, so everything runs in one test.
 
+// Autosave and the fault hook exist only where there is a file system (not the web build).
+#![cfg(not(target_arch = "wasm32"))]
+
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::{IoHooks, set_io};
 use cadcraft_engine::doc::Drawing;

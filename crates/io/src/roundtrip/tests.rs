@@ -476,6 +476,7 @@ fn a_folder_it_cannot_read_is_reported_not_skipped() {
     assert_eq!(w.unreadable.len(), 1, "{:?}", w.unreadable);
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn corpus_files_walks_folders_and_skips_the_report() {
     use corpus::corpus_files;
