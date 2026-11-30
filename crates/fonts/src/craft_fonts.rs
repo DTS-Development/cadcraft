@@ -9,8 +9,8 @@
 //!
 //! A web build made with `CRAFT_FONTS_EMBED=base` embeds only the base faces (NanumGothic Regular
 //! and Bold, `BIZ UDPGothic` Regular) and lists the others in [`LAZY_FONTS`] without their data:
-//! what is known of each file without having it (its names, the characters it maps, where the web
-//! app can fetch it from).
+//! the font table knows them by name and by the characters they map, and the web app fetches a
+//! file the first time text needs it ([`crate::ttf::take_wanted`], [`crate::ttf::add_lazy`]).
 
 /// A font from the optional craft-fonts build input (empty unless built with `CRAFT_FONTS_DIR`).
 pub struct CraftFont {
@@ -74,9 +74,10 @@ impl LazyFont {
     }
 }
 
-/// Whether `stem` is the key of an embedded craft-fonts font.
+/// Whether `stem` is the key of a craft-fonts font of this build: embedded, or left out to be
+/// fetched ([`LAZY_FONTS`]), which stands where it would if it were embedded.
 pub(crate) fn is_embedded(stem: &str) -> bool {
-    CRAFT_FONTS.iter().any(|f| f.stem() == stem)
+    CRAFT_FONTS.iter().any(|f| f.stem() == stem) || crate::ttf::is_lazy_stem(stem)
 }
 
 #[cfg(test)]

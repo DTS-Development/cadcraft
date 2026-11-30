@@ -57,6 +57,7 @@ mod web {
                 bridge.pump(&mut self.0);
             }
             self.0.system_animations = self.3.as_ref().map(|reduced| !reduced.matches());
+            fetch_wanted_fonts(ctx);
             self.0.logic(ctx);
             let drawing = self.0.session.state().ok();
             crate::push_title(&mut self.4, drawing.map(|d| d.title.as_str()), drawing.is_some_and(|d| d.is_dirty()), set_page_title);
@@ -93,7 +94,58 @@ mod web {
                 self.1.take_dropped(ui.ctx());
             }
             self.0.ui(ui);
+            // Drawing the text may have named fonts the build left out: fetch them now, without
+            // waiting for another frame (there may be none until something moves).
+            fetch_wanted_fonts(ui.ctx());
         }
+    }
+
+    /// A build that leaves the font set out of the wasm (`CRAFT_FONTS_EMBED=base`) serves it as
+    /// files beside the app (`fonts/…`, same origin). When a drawing needs a left-out font
+    /// ([`cadcraft_fonts::ttf::take_wanted`]) the files asked for in this frame are fetched and
+    /// handed to the font table together, which moves the fonts' generation once: every view
+    /// then draws its text again. Until then, and when a fetch fails, the text is drawn with the
+    /// fallback faces. Each file is fetched once. Does nothing in a build that embeds the set.
+    fn fetch_wanted_fonts(ctx: &egui::Context) {
+        let wanted = cadcraft_fonts::ttf::take_wanted();
+        if wanted.is_empty() {
+            return;
+        }
+        // Every request is started before the first is awaited: the files come down together.
+        let requests: Vec<_> = wanted
+            .into_iter()
+            .map(|font| (font, web_sys::window().map(|w| wasm_bindgen_futures::JsFuture::from(w.fetch_with_str(font.path)))))
+            .collect();
+        let ctx = ctx.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let mut files = Vec::with_capacity(requests.len());
+            for (font, request) in requests {
+                let data = match request {
+                    Some(request) => response_bytes(request).await,
+                    None => Err("no window".to_string()),
+                };
+                if let Err(e) = &data {
+                    log::warn!("font {} {}: couldn't fetch {}: {e}", font.family, font.style, font.path);
+                }
+                files.push((font.path, data.ok()));
+            }
+            let fetched = files.iter().filter(|(_, data)| data.is_some()).count();
+            let added = cadcraft_fonts::ttf::add_lazy(files);
+            log::info!("fonts: {fetched} file(s) fetched, {added} font(s) added");
+            // A failed fetch is drawn again too: the names that waited for it are looked up anew.
+            ctx.request_repaint();
+        });
+    }
+
+    /// The body of a `fetch` response, once it has arrived; an HTTP error status is an error.
+    async fn response_bytes(request: wasm_bindgen_futures::JsFuture) -> Result<Vec<u8>, String> {
+        let js = |e: wasm_bindgen::JsValue| format!("{e:?}");
+        let response: web_sys::Response = request.await.map_err(js)?.dyn_into().map_err(js)?;
+        if !response.ok() {
+            return Err(format!("HTTP {}", response.status()));
+        }
+        let buffer = wasm_bindgen_futures::JsFuture::from(response.array_buffer().map_err(js)?).await.map_err(js)?;
+        Ok(js_sys::Uint8Array::new(&buffer).to_vec())
     }
 
     /// Writes the browser's document title, which names the tab and is what an embedding page

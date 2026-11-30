@@ -37,6 +37,9 @@ use crate::{Run, Shaped};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod dirs;
+mod lazy;
+pub(crate) use lazy::is_lazy_stem;
+pub use lazy::{add_lazy, has_lazy, take_wanted};
 
 /// One face of a font file (a TrueType collection holds several).
 #[derive(Clone)]
@@ -308,6 +311,9 @@ struct Fallback {
     bytes: usize,
     /// Faces of the loaded candidates, in candidate order.
     faces: Vec<Face>,
+    /// For each of `faces`, the place in `order` of the file it came from (`usize::MAX` for a
+    /// face the script search added).
+    places: Vec<usize>,
     /// Character → index in `faces` (None: nothing covers it).
     by_char: HashMap<char, Option<usize>>,
 }
@@ -318,6 +324,11 @@ enum Source {
     File(PathBuf),
     /// A font compiled into the binary ([`crate::CRAFT_FONTS`]), copied on first use.
     Static(&'static [u8]),
+    /// A font the build left out of the binary ([`crate::LAZY_FONTS`]) that has not been fetched:
+    /// known by name and by the characters it maps, asked for when text needs it ([`lazy`]).
+    Lazy(&'static crate::LazyFont),
+    /// A left-out font that has been fetched ([`add_lazy`]): from here on like an embedded one.
+    Fetched(Arc<Vec<u8>>),
 }
 
 fn lock() -> MutexGuard<'static, Db> {
@@ -338,6 +349,8 @@ fn lock() -> MutexGuard<'static, Db> {
                 g.paths.insert(stem, Source::Static(f.bytes));
             }
         }
+        // The fonts the build left out stand where they would if embedded.
+        lazy::list(&mut g);
     }
     g
 }
@@ -572,7 +585,7 @@ pub fn installed() -> Vec<FontFile> {
         .map(|(stem, src)| {
             let name = match src {
                 Source::File(p) => p.file_name().map_or_else(|| stem.clone(), |n| n.to_string_lossy().to_string()),
-                Source::Static(_) => stem.clone(),
+                Source::Static(_) | Source::Lazy(_) | Source::Fetched(_) => stem.clone(),
             };
             (stem.clone(), name, g.user.contains(stem))
         })
@@ -625,6 +638,11 @@ impl Db {
         if self.loaded_bytes >= MAX_LOADED_BYTES {
             return None;
         }
+        // A font left out of the binary is asked for the first time it would have been loaded.
+        if let Some(Source::Lazy(font)) = self.paths.get(stem) {
+            lazy::want(font);
+            return None;
+        }
         let bytes = self.peek(stem)?;
         self.loaded_bytes = self.loaded_bytes.saturating_add(bytes.len());
         self.files.insert(stem.to_string(), bytes.clone());
@@ -639,7 +657,18 @@ impl Db {
         Some(Arc::new(match self.paths.get(stem)? {
             Source::File(path) => read_file(path)?,
             Source::Static(bytes) => bytes.to_vec(),
+            Source::Lazy(_) => return None,
+            Source::Fetched(bytes) => return Some(bytes.clone()),
         }))
+    }
+
+    /// The font left out of the binary that stands under `stem`, while it has not been fetched
+    /// and nothing registered takes its place.
+    fn lazy(&self, stem: &str) -> Option<&'static crate::LazyFont> {
+        match self.paths.get(stem) {
+            Some(Source::Lazy(font)) if !self.files.contains_key(stem) => Some(font),
+            _ => None,
+        }
     }
 
     /// The names inside the font file with this stem, read once (the bytes are dropped after).
@@ -657,6 +686,11 @@ impl Db {
     fn lookup(&mut self, k: &str) -> Option<Face> {
         let candidates = [k.to_string(), k.replace(' ', ""), format!("{k} regular"), format!("{}-regular", k.replace(' ', ""))];
         for c in &candidates {
+            // A left-out font that is on its way is what the name means: nothing else is looked
+            // for, and the caller draws with its substitute until the font arrives.
+            if self.lazy(c).is_some_and(lazy::want) {
+                return None;
+            }
             if let Some(face) = self.file(c).and_then(|b| faces(&b).into_iter().next()) {
                 return Some(face);
             }
@@ -694,6 +728,15 @@ impl Db {
         }
         let stems: Vec<String> = self.paths.keys().chain(self.files.keys()).cloned().collect();
         for stem in family_candidates(&stems, &want, &norm(k.split_whitespace().next().unwrap_or(""))) {
+            // A font left out of the binary answers for its names without its file: only the one
+            // that has the family is asked for, and while it is on its way the search ends there,
+            // where it would have ended with the font embedded.
+            if let Some(font) = self.lazy(&stem) {
+                if font.named(&want) && lazy::want(font) {
+                    return None;
+                }
+                continue;
+            }
             let Some(bytes) = self.file(&stem) else { continue };
             if let Some(face) = faces(&bytes).into_iter().find(|f| f.names().iter().any(|n| *n == want || format!("{n}regular") == want)) {
                 return Some(face);
@@ -714,11 +757,19 @@ impl Db {
             }
             let Some(stem) = self.fallback.order.as_ref().and_then(|o| o.get(self.fallback.next)).cloned() else { return false };
             self.fallback.next += 1;
+            // A font left out of the binary keeps its place and its share of the file bound, so
+            // the search reaches as far as with the font embedded; whether it is fetched is
+            // decided per character ([`Db::want_lazy_fallback`]).
+            if self.lazy(&stem).is_some() {
+                self.fallback.files += 1;
+                continue;
+            }
             let Some(bytes) = self.file(&stem) else { continue };
             self.fallback.files += 1;
             self.fallback.bytes = self.fallback.bytes.saturating_add(bytes.len());
             let fs = faces(&bytes);
             if !fs.is_empty() {
+                self.fallback.places.extend(std::iter::repeat_n(self.fallback.next - 1, fs.len()));
                 self.fallback.faces.extend(fs);
                 return true;
             }
@@ -734,6 +785,14 @@ impl Db {
         }
         let stems: Vec<String> = self.paths.keys().chain(self.files.keys()).cloned().collect();
         for stem in script_candidates(&stems, names).into_iter().take(MAX_SCRIPT_FILES) {
+            // A font left out of the binary is asked for when it has the character; until it
+            // arrives the next candidate draws it.
+            if let Some(font) = self.lazy(&stem) {
+                if font.covers(c) {
+                    lazy::want(font);
+                }
+                continue;
+            }
             let Some(bytes) = self.file(&stem) else { continue };
             let Some(face) = faces(&bytes).into_iter().find(|f| f.has_glyph(c)) else { continue };
             if let Some(i) = self.fallback.faces.iter().position(|f| f.same(&face)) {
@@ -743,6 +802,7 @@ impl Db {
                 return None;
             }
             self.fallback.faces.push(face);
+            self.fallback.places.push(usize::MAX);
             return Some(self.fallback.faces.len() - 1);
         }
         None
@@ -754,6 +814,7 @@ impl Db {
             return *r;
         }
         let mut found = self.search_script_fallback(c);
+        let by_script = found.is_some();
         let mut i = 0;
         while found.is_none() && i < MAX_FALLBACK_FACES {
             if i >= self.fallback.faces.len() && !self.load_next_fallback() {
@@ -765,11 +826,31 @@ impl Db {
             }
             i += 1;
         }
+        if !by_script {
+            self.want_lazy_fallback(c, found);
+        }
         if self.fallback.by_char.len() >= MAX_CACHED_CHARS {
             self.fallback.by_char.clear();
         }
         self.fallback.by_char.insert(c, found);
         found
+    }
+}
+
+impl Db {
+    /// Ask for the font left out of the binary that would have drawn `c` had it been embedded:
+    /// the first one covering `c` among the candidates the search passed before it `found` its
+    /// face (all the candidates it went through, when it found none). Called once per character
+    /// (the answer is cached); when the font arrives the search starts over ([`add_lazy`]).
+    fn want_lazy_fallback(&mut self, c: char, found: Option<usize>) {
+        let passed = found.and_then(|i| self.fallback.places.get(i).copied()).unwrap_or(self.fallback.next).min(self.fallback.next);
+        let Some(order) = &self.fallback.order else { return };
+        for stem in order.iter().take(passed) {
+            // One whose fetch failed is passed over, as an unreadable file is.
+            if self.lazy(stem).is_some_and(|font| font.covers(c) && lazy::want(font)) {
+                break;
+            }
+        }
     }
 }
 
@@ -892,7 +973,7 @@ pub fn find(name: &str) -> Option<Face> {
 pub fn installed_font_path(stem: &str) -> Option<PathBuf> {
     match lock().paths.get(&key(stem))? {
         Source::File(p) => Some(p.clone()),
-        Source::Static(_) => None,
+        Source::Static(_) | Source::Lazy(_) | Source::Fetched(_) => None,
     }
 }
 
