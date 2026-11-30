@@ -31,7 +31,7 @@ pub use mtext::para::{DEFAULT_TAB, ListStyle, MTextColumnSpec, ParaAlign, ParaPr
 pub use mtext::{MTextColor, MTextLayout, MTextParams, MTextPiece, layout_mtext, layout_mtext_with, plain_mtext};
 
 mod craft_fonts;
-pub use craft_fonts::{CRAFT_FONTS, CraftFont};
+pub use craft_fonts::{CRAFT_FONTS, CraftFont, LAZY_FONTS, LazyFont};
 
 /// Name of the built-in font.
 pub const BUILTIN_FONT: &str = "CADCraft Stroke";

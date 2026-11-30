@@ -7,18 +7,36 @@
 //! Regular faces (about 6.1 MB), to keep the web build within hosting limits (Cloudflare Pages:
 //! 25 MiB per file). The web build has no system fonts, so these are its only fallback for
 //! Japanese, Arabic-script, Georgian and Thai text.
+//!
+//! `CRAFT_FONTS_EMBED=base` (web builds only): of the fonts a web build would embed, only the base
+//! faces stay in the binary ([`BASE_FACES`]). The others are listed in `LAZY_FONTS` (their names,
+//! the characters they map, where to fetch them) without their data: the web app serves them as
+//! files beside itself and fetches one the first time a drawing needs it (`ttf::take_wanted`,
+//! `ttf::add_lazy`). The set is most of the PPM wasm, so a host that wants a small first download
+//! builds this way. Unset (or `all`), everything is embedded as before.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use skrifa::MetadataProvider;
+use skrifa::raw::FileRef;
+use skrifa::string::StringId;
+
 fn main() {
     println!("cargo::rerun-if-env-changed=CRAFT_FONTS_DIR");
     println!("cargo::rerun-if-env-changed=CRAFT_FONTS_REQUIRED");
+    println!("cargo::rerun-if-env-changed=CRAFT_FONTS_EMBED");
     let mut src = String::from("pub static CRAFT_FONTS: &[CraftFont] = &[\n");
+    // The fonts left out of the binary (`CRAFT_FONTS_EMBED=base`).
+    let mut lazy = String::from("pub static LAZY_FONTS: &[LazyFont] = &[\n");
     if let Some(dir) = std::env::var_os("CRAFT_FONTS_DIR").filter(|d| !d.is_empty()).map(PathBuf::from) {
         match craft_fonts(&dir) {
-            Ok(entries) => src.push_str(&entries),
-            Err(e) if std::env::var_os("CRAFT_FONTS_REQUIRED").is_some() => {
+            Ok((entries, left_out)) => {
+                src.push_str(&entries);
+                lazy.push_str(&left_out);
+            }
+            // A build that asks for a particular embedding must not quietly ship without fonts.
+            Err(e) if std::env::var_os("CRAFT_FONTS_REQUIRED").is_some() || std::env::var_os("CRAFT_FONTS_EMBED").is_some_and(|v| !v.is_empty()) => {
                 println!("cargo::error=CRAFT_FONTS_DIR={}: {}", one_line(&dir.display().to_string()), one_line(&e));
             }
             Err(e) => {
@@ -27,6 +45,8 @@ fn main() {
         }
     }
     src.push_str("];\n");
+    lazy.push_str("];\n");
+    src.push_str(&lazy);
     let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default()).join("craft_fonts.rs");
     if let Err(e) = std::fs::write(&out, src) {
         println!("cargo::error=writing {}: {e}", out.display());
@@ -37,8 +57,75 @@ fn main() {
 /// CJK, which is Source Han under another name. `src/craft_fonts.rs` tests the same list.
 const BARRED_FAMILIES: [&str; 5] = ["Source Han", "Source Serif", "Source Sans", "Noto Sans CJK", "Noto Serif CJK"];
 
-/// One `CraftFont { .. }` initialiser per manifest line, in manifest order.
-fn craft_fonts(dir: &std::path::Path) -> Result<String, String> {
+/// The faces a `CRAFT_FONTS_EMBED=base` web build keeps in the binary (family, style): the Korean
+/// and Japanese faces that draw the interface and are the fallback for drawing text, and
+/// NanumGothic's Bold, so bold Korean text is right from the first frame.
+const BASE_FACES: &[(&str, &str)] = &[("NanumGothic", "Regular"), ("NanumGothic", "Bold"), ("BIZ UDPGothic", "Regular")];
+
+/// Is this a web build that leaves the set out (`CRAFT_FONTS_EMBED=base`)? Any other build embeds
+/// it; a value that is neither `base` nor `all` is an error, not a silently full build.
+fn base_only(wasm: bool) -> Result<bool, String> {
+    match std::env::var("CRAFT_FONTS_EMBED").unwrap_or_default().as_str() {
+        "" | "all" => Ok(false),
+        "base" => Ok(wasm),
+        _ => Err("CRAFT_FONTS_EMBED: expected `base` or `all`".into()),
+    }
+}
+
+/// Lower-case, without spaces, hyphens and underscores: `ttf::norm`.
+fn norm(s: &str) -> String {
+    s.chars().filter(|c| !matches!(c, ' ' | '-' | '_')).flat_map(char::to_lowercase).collect()
+}
+
+/// The `LazyFont { .. }` initialiser of a font left out of the binary: what the font table must
+/// know about the file without having it. `file` is its path under the font set, which is also
+/// where the web app fetches it from (relative to the page).
+fn lazy_font(family: &str, style: &str, file: &str, scripts: &[String], data: &[u8]) -> Result<String, String> {
+    // The path becomes a URL: plain segments of unreserved characters only.
+    let plain = |p: &str| !p.is_empty() && p != "." && p != ".." && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !file.split('/').all(plain) {
+        return Err(format!("{file}: not a plain relative path"));
+    }
+    let count = match FileRef::new(data).map_err(|e| format!("{file}: {e}"))? {
+        FileRef::Collection(c) => c.len().min(32),
+        FileRef::Font(_) => 1,
+    };
+    // The names a text style may call a face of the file by, as `ttf::Face::names` reads them,
+    // and the characters the file maps, as sorted, disjoint, inclusive ranges.
+    let mut names: Vec<String> = Vec::new();
+    let mut points: Vec<u32> = Vec::new();
+    for i in 0..count {
+        let font = skrifa::FontRef::from_index(data, i).map_err(|e| format!("{file}: {e}"))?;
+        for id in [StringId::FAMILY_NAME, StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FULL_NAME] {
+            for s in font.localized_strings(id).take(64) {
+                let name = norm(&s.chars().take(256).collect::<String>());
+                if !name.is_empty() && !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        points.extend(font.charmap().mappings().map(|(cp, _)| cp));
+    }
+    points.sort_unstable();
+    points.dedup();
+    let mut ranges: Vec<(u32, u32)> = Vec::new();
+    for cp in points {
+        match ranges.last_mut() {
+            Some(last) if last.1.checked_add(1) == Some(cp) => last.1 = cp,
+            _ => ranges.push((cp, cp)),
+        }
+    }
+    Ok(format!(
+        "    LazyFont {{ family: {family:?}, style: {style:?}, scripts: &[{}], path: {file:?}, names: &[{}], coverage: &[{}] }},\n",
+        scripts.join(", "),
+        names.iter().map(|n| format!("{n:?}")).collect::<Vec<_>>().join(", "),
+        ranges.iter().map(|(a, b)| format!("({a}, {b})")).collect::<Vec<_>>().join(", "),
+    ))
+}
+
+/// One `CraftFont { .. }` initialiser per embedded manifest line, in manifest order, and one
+/// `LazyFont { .. }` initialiser per font left out (`CRAFT_FONTS_EMBED=base`).
+fn craft_fonts(dir: &std::path::Path) -> Result<(String, String), String> {
     let manifest = dir.join("fonts/manifest.txt");
     rerun_if_changed(&manifest)?;
     // Resolve the checkout root once so every manifest file can be confined inside it.
@@ -48,7 +135,9 @@ fn craft_fonts(dir: &std::path::Path) -> Result<String, String> {
     let text = read_manifest(&resolve_font(&root, "fonts/manifest.txt")?)?;
     let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32");
     let ppm_host = std::env::var_os("CARGO_FEATURE_PPM_HOST").is_some();
+    let base_only = base_only(wasm)?;
     let mut out = String::new();
+    let mut lazy = String::new();
     for (n, line) in text.lines().enumerate().map(|(n, l)| (n + 1, l.trim())).filter(|(_, l)| !l.is_empty() && !l.starts_with('#')) {
         let f: Vec<&str> = line.split(" | ").map(str::trim).collect();
         // The line's text is not repeated: it comes from the checkout and goes to the build output.
@@ -68,6 +157,11 @@ fn craft_fonts(dir: &std::path::Path) -> Result<String, String> {
         let path = resolve_font(&root, file)?;
         rerun_if_changed(&path)?;
         let scripts: Vec<String> = scripts.split(',').map(|s| format!("{:?}", s.trim())).collect();
+        if base_only && !BASE_FACES.contains(&(*family, *style)) {
+            let data = std::fs::read(&path).map_err(|e| format!("{file}: {e}"))?;
+            lazy.push_str(&lazy_font(family, style, file, &scripts, &data)?);
+            continue;
+        }
         let _ = writeln!(
             out,
             "    CraftFont {{ family: {family:?}, style: {style:?}, scripts: &[{}], bytes: include_bytes!({:?}) }},",
@@ -75,7 +169,7 @@ fn craft_fonts(dir: &std::path::Path) -> Result<String, String> {
             path.display().to_string(),
         );
     }
-    Ok(out)
+    Ok((out, lazy))
 }
 
 /// The most a manifest may hold; the real one is a few KiB.

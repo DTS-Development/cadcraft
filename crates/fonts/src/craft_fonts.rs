@@ -6,6 +6,11 @@
 //! lists the embedded fonts with the installed ones, under [`CraftFont::stem`]. A text style
 //! can name one (`BIZ UDPGothic`), and they are fallbacks for characters a text's font lacks.
 //! They are copied out of the binary only when first used.
+//!
+//! A web build made with `CRAFT_FONTS_EMBED=base` embeds only the base faces (NanumGothic Regular
+//! and Bold, `BIZ UDPGothic` Regular) and lists the others in [`LAZY_FONTS`] without their data:
+//! what is known of each file without having it (its names, the characters it maps, where the web
+//! app can fetch it from).
 
 /// A font from the optional craft-fonts build input (empty unless built with `CRAFT_FONTS_DIR`).
 pub struct CraftFont {
@@ -16,13 +21,56 @@ pub struct CraftFont {
     pub bytes: &'static [u8],
 }
 
+/// A craft-fonts font a web build left out of the binary (`CRAFT_FONTS_EMBED=base`, see
+/// `build.rs`): what is known of the file without having it. Empty in every other build.
+#[derive(Debug)]
+pub struct LazyFont {
+    pub family: &'static str,
+    pub style: &'static str,
+    /// ISO 15924 scripts the font is for, e.g. `"Kore"`.
+    pub scripts: &'static [&'static str],
+    /// The file's path under the font set (`fonts/carlito/Carlito-Bold.ttf`), which is also the
+    /// URL, relative to the page, the web app fetches it from.
+    pub path: &'static str,
+    /// The names of the file's faces (family, typographic family, full name), normalised the way
+    /// the font table compares them: lower case, without spaces, hyphens and underscores.
+    pub names: &'static [&'static str],
+    /// The characters the file maps, as sorted, disjoint, inclusive ranges.
+    pub coverage: &'static [(u32, u32)],
+}
+
 include!(concat!(env!("OUT_DIR"), "/craft_fonts.rs"));
+
+/// The key the font table lists a craft-fonts font under.
+fn stem(family: &str, style: &str) -> String {
+    format!("{family}-{style}").chars().filter(|c| *c != ' ').flat_map(char::to_lowercase).collect()
+}
 
 impl CraftFont {
     /// The key the font table lists this font under, like a lower-case file stem:
     /// `BIZ UDPGothic` `Regular` → `bizudpgothic-regular`.
     pub fn stem(&self) -> String {
-        format!("{}-{}", self.family, self.style).chars().filter(|c| *c != ' ').flat_map(char::to_lowercase).collect()
+        stem(self.family, self.style)
+    }
+}
+
+impl LazyFont {
+    /// The key the font table lists this font under, as [`CraftFont::stem`].
+    pub fn stem(&self) -> String {
+        stem(self.family, self.style)
+    }
+
+    /// Does the file map `c` to a glyph?
+    pub fn covers(&self, c: char) -> bool {
+        let cp = u32::from(c);
+        let i = self.coverage.partition_point(|r| r.1 < cp);
+        self.coverage.get(i).is_some_and(|r| r.0 <= cp)
+    }
+
+    /// Is `want` (normalised) the family or full name of one of the file's faces, as a text style
+    /// may give it (`liberationsans`, `liberationsansregular`)?
+    pub fn named(&self, want: &str) -> bool {
+        self.names.iter().any(|n| *n == want || want.strip_suffix("regular") == Some(n))
     }
 }
 
@@ -45,6 +93,33 @@ mod tests {
             assert!(CRAFT_FONTS.is_empty());
             assert!(!is_embedded("bizudpgothic-regular"));
         }
+    }
+
+    #[test]
+    fn nothing_is_left_out_of_a_native_build() {
+        // `CRAFT_FONTS_EMBED=base` only applies to wasm32: every other build embeds the set.
+        assert!(LAZY_FONTS.is_empty());
+    }
+
+    #[test]
+    fn a_left_out_font_answers_for_its_names_and_characters() {
+        let f = LazyFont {
+            family: "Liberation Sans",
+            style: "Bold",
+            scripts: &["Latn"],
+            path: "fonts/liberation-sans/LiberationSans-Bold.ttf",
+            names: &["liberationsans", "liberationsansbold"],
+            coverage: &[(0x20, 0x7e), (0xa0, 0xff), (0x5d0, 0x5ea)],
+        };
+        assert_eq!(f.stem(), "liberationsans-bold");
+        for c in [' ', 'A', '~', '\u{a0}', 'ÿ', 'א', 'ת'] {
+            assert!(f.covers(c), "{c:?}");
+        }
+        for c in ['\u{1f}', '\u{7f}', '\u{9f}', '\u{100}', '\u{5cf}', '\u{5eb}', '가', '\u{10ffff}'] {
+            assert!(!f.covers(c), "{c:?}");
+        }
+        assert!(f.named("liberationsans") && f.named("liberationsansbold") && f.named("liberationsansregular"));
+        assert!(!f.named("liberation") && !f.named("liberationsansnarrow") && !f.named("regular") && !f.named(""));
     }
 
     #[test]
