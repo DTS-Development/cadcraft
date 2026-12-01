@@ -21,6 +21,8 @@ craft-docpath = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# Server-ordered OT for simultaneous editing (sync): the ordering client and the transform trait.
+craft-collab-ot = { git = "https://github.com/DTS-Development/craft-collab-ot.git", rev = "f045ec66084716e0f80e25ddc7ce9f662e4cf69a" }
 log = { workspace = true }
 # R-tree spatial index for picking, window selection and object snaps (MIT OR Apache-2.0).
 rstar = { version = "0.13", default-features = false }
