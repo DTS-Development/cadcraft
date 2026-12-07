@@ -20,7 +20,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{} → layers, states (typed -LAYER: option prompts)")
             .interactive(|_| Ok(Box::new(prompts::LayerM::default()))),
         CommandSpec::new("layer.new", "New Layer", run_new).params("{name, color?, linetype?, lineweight? (mm), current?: bool}"),
-        CommandSpec::new("layer.set", "Set Layer Properties", run_set)
+        CommandSpec::new("layer.set", "Set Layer Properties", |s, p| shown(s, |s| run_set(s, p)))
             .params("{name, on?, frozen?, locked?, plot?, color?, linetype?, lineweight?, transparency?, description?, newVpFreeze?, plotStyle? (named plot style), newName?}"),
         CommandSpec::new("layer.current", "Make Current", run_current)
             .menu(&["Format", "Layer Tools", "Make Current"])
@@ -33,13 +33,13 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Format", "Layer Tools", "Change to Current Layer"])
             .params("{handles?}")
             .interactive(|_| Ok(Box::new(SelectRun::new("laycur", "LAYCUR")))),
-        CommandSpec::new("layiso", "Isolate Layer", run_layiso).menu(&["Format", "Layer Tools", "Isolate Layer"]).params("{handles?}"),
-        CommandSpec::new("layuniso", "Unisolate Layer", run_layuniso).menu(&["Format", "Layer Tools", "Unisolate Layer"]),
-        CommandSpec::new("layfrz", "Freeze Layer", |s, p| set_obj_layers(s, p, |l| l.frozen = true))
+        CommandSpec::new("layiso", "Isolate Layer", |s, p| shown(s, |s| run_layiso(s, p))).menu(&["Format", "Layer Tools", "Isolate Layer"]).params("{handles?}"),
+        CommandSpec::new("layuniso", "Unisolate Layer", |s, p| shown(s, |s| run_layuniso(s, p))).menu(&["Format", "Layer Tools", "Unisolate Layer"]),
+        CommandSpec::new("layfrz", "Freeze Layer", |s, p| shown(s, |s| set_obj_layers(s, p, |l| l.frozen = true)))
             .menu(&["Format", "Layer Tools", "Freeze Layer"])
             .params("{handles?}")
             .interactive(|_| Ok(Box::new(SelectRun::single("layfrz", "LAYFRZ", "Select an object on the layer to be frozen")))),
-        CommandSpec::new("layoff", "Layer Off", |s, p| set_obj_layers(s, p, |l| l.on = false))
+        CommandSpec::new("layoff", "Layer Off", |s, p| shown(s, |s| set_obj_layers(s, p, |l| l.on = false)))
             .menu(&["Format", "Layer Tools", "Layer Off"])
             .params("{handles?}")
             // Layer Off stays active until Enter or Esc, as in AutoCAD (#1418): one object per
@@ -53,8 +53,8 @@ pub fn specs() -> Vec<CommandSpec> {
             .menu(&["Format", "Layer Tools", "Unlock Layer"])
             .params("{handles?}")
             .interactive(|_| Ok(Box::new(SelectRun::single("layulk", "LAYULK", "Select an object on the layer to be unlocked")))),
-        CommandSpec::new("layon", "Turn All Layers On", |s, _| all_layers(s, |l| l.on = true)),
-        CommandSpec::new("laythw", "Thaw All Layers", |s, _| all_layers(s, |l| l.frozen = false)),
+        CommandSpec::new("layon", "Turn All Layers On", |s, _| shown(s, |s| all_layers(s, |l| l.on = true))),
+        CommandSpec::new("laythw", "Thaw All Layers", |s, _| shown(s, |s| all_layers(s, |l| l.frozen = false))),
         CommandSpec::new("layerp", "Previous Layer", run_layerp).menu(&["Format", "Layer Tools", "Previous Layer"]),
         CommandSpec::new("layerstate.save", "Save Layer State", run_state_save)
             .menu(&["Format", "Layer States Manager..."])
@@ -214,7 +214,26 @@ fn run_new(s: &mut Session, p: &Value) -> Result<Value> {
     ok()
 }
 
+/// Run a layer display command (hostlock::READ_ONLY_OPT_IN). In a read-only drawing what it shows
+/// becomes the drawing's unchanged state: such a drawing is never stored, and the host's backstop
+/// (`Session::discard_unsaved_changes`) would otherwise take the change straight back.
+fn shown(s: &mut Session, run: impl FnOnce(&mut Session) -> Result<Value>) -> Result<Value> {
+    let r = run(s);
+    if r.is_ok()
+        && crate::hostlock::is_read_only()
+        && let Ok(st) = s.state_mut()
+    {
+        st.saved = st.doc.clone();
+    }
+    r
+}
+
 fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
+    // A read-only drawing the host let show and hide layers (hostlock::READ_ONLY_OPT_IN) takes
+    // `on` and `frozen` only: colour, name and the rest would be edits.
+    if crate::hostlock::is_read_only() && p.as_object().is_some_and(|o| o.keys().any(|k| !crate::hostlock::READ_ONLY_LAYER_KEYS.contains(&k.as_str()))) {
+        return Err(bad("layer.set", "this drawing is read only: only `on` and `frozen` can change"));
+    }
     let name = str_param(p, "name").ok_or_else(|| bad("layer.set", "`name` is required"))?.to_string();
     let new_name = str_param(p, "newName").map(str::to_string);
     // Validate on a copy before borrowing the drawing mutably, so a rejected call

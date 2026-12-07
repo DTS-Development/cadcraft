@@ -248,6 +248,21 @@ pub const NOUNDO_EDITS: &[&str] = &[
     "lisp",
 ];
 
+/// Commands that only change which layers are drawn (on · off, freeze · thaw, isolate). They record
+/// an undo step, so a read-only drawing refuses them by default; it runs them when the host page
+/// switches them on by name in `policy.overrides` (`"layoff": true`). A read-only drawing can't be
+/// stored, so the host's file stays as it was. `layer.set` then takes `on` and `frozen` only
+/// ([`READ_ONLY_LAYER_KEYS`]).
+pub const READ_ONLY_OPT_IN: &[&str] = &["layoff", "layon", "layfrz", "laythw", "layiso", "layuniso", "layer.set"];
+
+/// The `layer.set` parameters a read-only drawing accepts once the host switched the command on.
+pub const READ_ONLY_LAYER_KEYS: &[&str] = &["name", "on", "frozen"];
+
+/// Did the host switch `id` on for a read-only drawing ([`READ_ONLY_OPT_IN`])?
+fn opted_in(id: &str) -> bool {
+    READ_ONLY_OPT_IN.contains(&id) && LOCK.with(|l| l.borrow().as_ref().is_some_and(|l| l.overrides.get(id) == Some(&true)))
+}
+
 /// Does a read-only drawing run command `id`?
 pub fn read_only_ok(id: &str) -> bool {
     // The interface's own commands (panels, themes, zoom bars) only steer the interface; the
@@ -281,7 +296,7 @@ pub fn refusal(id: &str) -> Option<String> {
         Grade::Off => return Some("this command is switched off by the host page".to_string()),
         Grade::On => {}
     }
-    if read_only && !read_only_ok(id) {
+    if read_only && !read_only_ok(id) && !opted_in(id) {
         return Some("this drawing is read only".to_string());
     }
     None
@@ -308,6 +323,34 @@ mod tests {
     /// Every command is on exactly one list the lock reads, so a command added later cannot run
     /// in a read-only drawing (or reach a host's file) unclassified: an undoable command is an
     /// edit; any other must be named here.
+    /// The host switches the layer display commands on for a read-only drawing by name; nothing
+    /// else follows, and `layer.set` keeps to `on` and `frozen`.
+    #[test]
+    fn a_read_only_drawing_shows_and_hides_layers_when_the_host_asks() {
+        let mut s = crate::Session::new();
+        s.execute("layer.new", &serde_json::json!({ "name": "WALLS" })).unwrap();
+        let overrides = READ_ONLY_OPT_IN.iter().map(|c| (c.to_string(), true)).chain([("erase".to_string(), true)]).collect();
+        with_lock(Lock { read_only: true, overrides }, || {
+            s.execute("layer.set", &serde_json::json!({ "name": "WALLS", "on": false })).unwrap();
+            assert!(s.doc().unwrap().layer("WALLS").is_some_and(|l| !l.on));
+            // What is shown is the drawing's unchanged state: the backstop leaves it alone.
+            assert!(!s.state().unwrap().is_dirty());
+            assert!(!s.discard_unsaved_changes());
+            assert!(s.doc().unwrap().layer("WALLS").is_some_and(|l| !l.on));
+            s.execute("layon", &serde_json::json!({})).unwrap();
+            assert!(s.doc().unwrap().layer("WALLS").is_some_and(|l| l.on));
+            let e = s.execute("layer.set", &serde_json::json!({ "name": "WALLS", "color": "red" })).unwrap_err();
+            assert!(e.to_string().contains("read only"), "{e}");
+            for id in ["layer.new", "layer.delete", "laylck", "erase"] {
+                assert!(refusal(id).is_some_and(|w| w.contains("read only")), "{id}");
+            }
+        });
+        for id in READ_ONLY_OPT_IN {
+            assert!(crate::command_specs().iter().any(|c| c.id == *id), "`{id}` is no longer a command");
+            assert!(!READ_ONLY_OK.contains(id) && !is_locked(id), "{id}");
+        }
+    }
+
     #[test]
     fn every_command_is_classified() {
         for spec in crate::command_specs() {
