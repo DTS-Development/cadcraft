@@ -654,6 +654,18 @@ impl SyncGlue {
         }
     }
 
+    /// What the status line shows for the notes since the last call: all of them (one frame may
+    /// bring several), each once.
+    pub fn take_status(&mut self) -> Option<String> {
+        let mut said: Vec<String> = Vec::new();
+        for n in std::mem::take(&mut self.notes) {
+            if !said.contains(&n) {
+                said.push(n);
+            }
+        }
+        (!said.is_empty()).then(|| said.join("  "))
+    }
+
     fn note(&mut self, text: String) {
         self.notes.push(text);
     }

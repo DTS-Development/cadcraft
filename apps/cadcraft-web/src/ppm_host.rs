@@ -215,7 +215,7 @@ impl Bridge {
         if place {
             glue.send_place(app);
         }
-        for text in std::mem::take(&mut glue.notes) {
+        if let Some(text) = glue.take_status() {
             app.set_status(text);
         }
         for m in std::mem::take(&mut glue.outbox) {

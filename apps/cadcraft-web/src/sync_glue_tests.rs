@@ -925,3 +925,12 @@ fn a_lease_asked_for_in_the_block_editor_is_above_the_synced_drawing() {
     assert_eq!(ask.len(), 1);
     assert_eq!(ask[0]["minFrom"].as_u64().unwrap(), c.app.session.sim_min_from());
 }
+
+/// Notes that come in one frame are all shown, each once.
+#[test]
+fn notes_of_one_frame_are_all_shown() {
+    let mut g = SyncGlue::default();
+    g.notes = vec!["one.".into(), "two.".into(), "one.".into()];
+    assert_eq!(g.take_status().as_deref(), Some("one.  two."));
+    assert_eq!(g.take_status(), None);
+}
