@@ -12,14 +12,14 @@
 //! go into the drawing (except over what is unsent), so every editor ends where the server's
 //! order says.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use cadcraft_doc::{Drawing, LEASE_LIMIT};
 use craft_collab_ot::client::{Entry, SyncClient};
 use serde_json::Value;
 
-use super::model::{ApplyCx, Idx, apply, diff, unchanged};
-use super::{Item, Reg, encode_ops};
+use super::model::{ApplyCx, Idx, apply, diff, prop_value, unchanged};
+use super::{Item, P_ORDER, Reg, encode_ops};
 
 /// How many writes go in one bundle at most (the server takes 2,000; moving a bundle over the
 /// others' changes costs more the longer it is).
@@ -35,6 +35,9 @@ pub struct Outgoing {
 /// Unordered edits taken off a drawing that is being started again from the server's state.
 pub struct Dropped {
     ops: Vec<Reg>,
+    /// The writes that were in flight (as sent), with the value each was written over: the
+    /// server may have ordered them already.
+    flight: HashMap<(Item, String), Option<Value>>,
 }
 
 impl Dropped {
@@ -333,16 +336,43 @@ impl SimState {
     /// put back on a new drawing after a restart from the server.
     pub fn take_dropped(&self, doc: &Drawing) -> Dropped {
         let mut idx = self.local_idx.clone();
-        Dropped { ops: diff(&self.confirmed, &self.confirmed_idx, doc, &mut idx) }
+        let ops = diff(&self.confirmed, &self.confirmed_idx, doc, &mut idx);
+        let pending = self.client.pending();
+        let sent: HashMap<(&Item, &str), &Option<Value>> = pending.iter().map(|r| ((&r.item, r.prop.as_str()), &r.val)).collect();
+        let flight = ops
+            .iter()
+            .filter(|r| sent.get(&(&r.item, r.prop.as_str())) == Some(&&r.val))
+            .map(|r| ((r.item.clone(), r.prop.clone()), self.value(&self.confirmed, &self.confirmed_idx, &r.item, &r.prop)))
+            .collect();
+        Dropped { ops, flight }
+    }
+
+    /// The value `prop` of `item` has on `doc`, whose order keys are `idx`.
+    fn value(&self, doc: &Drawing, idx: &Idx, item: &Item, prop: &str) -> Option<Value> {
+        if prop == P_ORDER {
+            return idx.get(item).map(|k| Value::String(k.to_string()));
+        }
+        prop_value(doc, item, prop)
     }
 
     /// Puts what [`SimState::take_dropped`] returned onto `doc` (started again from the server's
     /// state with this state): the writes go into what is edited, so they go out as new changes.
-    /// Returns how many writes had nowhere to go.
+    /// A write that was in flight goes back only where `doc` still has the value it was written
+    /// over: else the server ordered it already (`doc` has it) or someone changed that since (their
+    /// later edit stays). A write left out that way is not counted as lost: most often it was
+    /// ordered and its answer never came. Returns how many writes had nowhere to go.
     pub fn reapply(&mut self, d: Dropped, doc: &mut Drawing) -> usize {
         self.changes += 1;
+        let ops: Vec<Reg> = d
+            .ops
+            .into_iter()
+            .filter(|r| match d.flight.get(&(r.item.clone(), r.prop.clone())) {
+                Some(base) => self.value(doc, &self.local_idx, &r.item, &r.prop) == *base,
+                None => true,
+            })
+            .collect();
         let mut cx = ApplyCx::default();
-        apply(doc, &mut self.local_idx, &d.ops, &mut cx);
+        apply(doc, &mut self.local_idx, &ops, &mut cx);
         cx.dropped
     }
 }

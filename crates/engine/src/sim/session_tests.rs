@@ -442,3 +442,39 @@ fn a_long_name_in_any_script_reads_back() {
     let back = decode_ops(&encode_ops(&o.ops)).unwrap();
     assert_eq!(back, o.ops);
 }
+
+/// A reset after my bundle was ordered (its answer lost) and another editor changed the same
+/// things after it: what was in flight goes back only where the new snapshot still has what it
+/// was written over, so the later edit stays. What I had not sent goes back as before.
+#[test]
+fn a_reset_does_not_put_back_my_ordered_bundle_over_later_edits() {
+    let mut n = Net::start(2);
+    set(&mut n.s[0], L1, json!({"color": 1}));
+    n.s[0].execute("line", &json!({"points": [[0, 70], [9, 70]]})).unwrap();
+    let mine = *order(&n.s[0]).last().unwrap();
+    assert!(n.send(0));
+    // Ordered and taken by B; A never hears of it.
+    n.inbox[0].clear();
+    n.deliver(1);
+    set(&mut n.s[1], L1, json!({"color": 6}));
+    set(&mut n.s[1], mine, json!({"color": 6}));
+    assert!(n.send(1));
+    n.inbox[0].clear();
+    n.deliver(1);
+    // Not sent yet: goes back whatever the snapshot has.
+    set(&mut n.s[0], L2, json!({"color": 3}));
+    let (snap, meta, rev) = n.s[1].sim_snapshot().unwrap();
+    let carry = n.s[0].sim_take_carry().unwrap();
+    let mut a = Session::empty();
+    a.open_drawing(snap, "shared", None);
+    assert_eq!(a.sim_enable(Some(&meta), rev, 0, Some(carry)).unwrap(), 0);
+    n.s[0] = a;
+    let cyan = format!("{:?}", Color::from_aci(6));
+    assert_eq!(color(&n.s[0], L1), cyan);
+    assert_eq!(color(&n.s[0], mine), cyan);
+    n.settle();
+    n.converged();
+    assert_eq!(color(&n.s[1], L1), cyan);
+    assert_eq!(color(&n.s[1], mine), cyan);
+    assert_eq!(color(&n.s[1], L2), format!("{:?}", Color::from_aci(3)));
+}
