@@ -1510,3 +1510,4 @@ menu	View	Exibir
 	An object was too large to share with the others, so your change to it was undone.	Um objeto era grande demais para ser compartilhado; sua alteração nele foi desfeita.
 	The server did not accept your change to an object, so it was undone.	O servidor não aceitou sua alteração em um objeto; ela foi desfeita.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	mais números de objeto estão vindo do servidor. Nada foi alterado; tente novamente em instantes
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Objetos criados enquanto mais números de objeto estavam chegando foram removidos: {n}. Tente novamente em instantes.

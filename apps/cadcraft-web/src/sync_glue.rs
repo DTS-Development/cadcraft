@@ -607,7 +607,12 @@ impl SyncGlue {
             return;
         }
         let cap = self.ops_cap.unwrap_or(MAX_BUNDLE_OPS);
-        if let Some(o) = app.session.sim_take_outgoing(MAX_BUNDLE_BYTES, cap) {
+        let out = app.session.sim_take_outgoing(MAX_BUNDLE_BYTES, cap);
+        let spare = app.session.sim_take_spare_dropped();
+        if spare > 0 {
+            self.note(tf!("Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.", n = spare));
+        }
+        if let Some(o) = out {
             self.last_seq = self.last_seq.max(o.seq);
             self.outbox.push(json!({
                 "type": "cadcraft:collab-changed",

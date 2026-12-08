@@ -2001,3 +2001,4 @@ menu	Dimension	Wymiarowanie
 	An object was too large to share with the others, so your change to it was undone.	Obiekt był zbyt duży, aby go udostępnić; Twoja zmiana została cofnięta.
 	The server did not accept your change to an object, so it was undone.	Serwer nie przyjął Twojej zmiany obiektu; została cofnięta.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	kolejne numery obiektów są w drodze z serwera. Nic nie zmieniono; spróbuj ponownie za chwilę
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Usunięte obiekty utworzone, gdy kolejne numery obiektów były w drodze: {n}. Spróbuj ponownie za chwilę.

@@ -14,7 +14,7 @@
 
 use std::collections::HashSet;
 
-use cadcraft_doc::Drawing;
+use cadcraft_doc::{Drawing, LEASE_LIMIT};
 use craft_collab_ot::client::{Entry, SyncClient};
 use serde_json::Value;
 
@@ -62,6 +62,8 @@ pub struct SimState {
     /// Goes up whenever the sent view or the keys of the drawing may have changed: what is
     /// unsent stays the same while it and the drawing do (see [`SimState::changes`]).
     changes: u64,
+    /// Objects numbered outside the lease that [`SimState::take_outgoing`] found and did not send.
+    spare: HashSet<Item>,
 }
 
 fn keys(ops: &[Reg]) -> HashSet<(Item, String)> {
@@ -107,6 +109,7 @@ impl SimState {
             client: SyncClient::new(rev, last_seq),
             lost_mine: 0,
             changes: 0,
+            spare: HashSet::new(),
         }
     }
 
@@ -164,6 +167,13 @@ impl SimState {
         }
         self.changes += 1;
         let mut ops = diff(&self.sent, &self.sent_idx, doc, &mut self.local_idx);
+        // Objects numbered outside the lease (a command that ran out of numbers was not undone)
+        // may take another editor's numbers: they never go; the caller takes them back.
+        let spare: HashSet<Item> = ops.iter().filter(|r| matches!(r.item, Item::Ent(h) if h >= LEASE_LIMIT)).map(|r| r.item.clone()).collect();
+        if !spare.is_empty() {
+            self.spare = spare;
+            return None;
+        }
         let cut = cut_at(&ops, max_bytes, max_ops.max(1));
         if cut >= ops.len() {
             // All of it goes: the sent view is the drawing again (sharing its lists).
@@ -179,6 +189,12 @@ impl SimState {
         self.client.local_edit(ops);
         let b = self.client.next_send()?;
         Some(Outgoing { ops: b.ops, base: b.base, seq: b.seq })
+    }
+
+    /// What [`SimState::take_outgoing`] last found numbered outside the lease, to take back with
+    /// [`SimState::revert`].
+    pub fn take_spare(&mut self) -> HashSet<Item> {
+        std::mem::take(&mut self.spare)
     }
 
     /// The bundle in flight again, as it was sent (after a reconnect).

@@ -1440,3 +1440,4 @@ menu	View	Προβολή
 	An object was too large to share with the others, so your change to it was undone.	Ένα αντικείμενο ήταν πολύ μεγάλο για κοινή χρήση· η αλλαγή σας σε αυτό αναιρέθηκε.
 	The server did not accept your change to an object, so it was undone.	Ο διακομιστής δεν δέχτηκε την αλλαγή σας σε ένα αντικείμενο· αναιρέθηκε.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	έρχονται περισσότεροι αριθμοί αντικειμένων από τον διακομιστή. Δεν άλλαξε τίποτα· δοκιμάστε ξανά σε λίγο
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Αντικείμενα που δημιουργήθηκαν ενώ έρχονταν νέοι αριθμοί αντικειμένων αφαιρέθηκαν: {n}. Δοκιμάστε ξανά σε λίγο.

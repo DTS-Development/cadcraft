@@ -256,3 +256,20 @@ fn a_snapshot_reopened_and_saved_again_holds_every_handle_once() {
     let back = cadcraft_io::read_dxf(saved.as_bytes()).unwrap();
     assert_eq!(handles_of(&back), handles_of(&a.doc));
 }
+
+/// A transparent command ending inside one that ran out of numbers leaves the overrun for it:
+/// the outer command is refused whole when it ends, and no number outside the lease stays.
+#[test]
+fn a_transparent_command_leaves_the_overrun_to_the_command_it_ran_in() {
+    let mut s = leased(0x5000, 1);
+    s.cmdline("line 0,0 10,0 10,10").unwrap();
+    assert!(s.running.is_some());
+    assert!(s.doc().unwrap().ids.overrun());
+    s.cmdline("'thickness 2").unwrap();
+    assert!(s.running.is_some(), "LINE goes on");
+    s.cmdline("").unwrap();
+    assert!(s.running.is_none());
+    assert!(handles(&s).iter().all(|h| *h < cadcraft_doc::LEASE_LIMIT), "{:x?}", handles(&s));
+    assert!(handles(&s).is_empty(), "LINE is refused whole: {:x?}", handles(&s));
+    assert!(!s.doc().unwrap().ids.overrun());
+}

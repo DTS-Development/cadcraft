@@ -1304,3 +1304,4 @@ menu	Modify	수정
 	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	서버가 새 번호를 주지 않아 새 개체를 만들 수 없습니다. 도면을 다시 여세요.
 	The drawing is out of step with the server and is being brought back in step.	도면이 서버와 어긋나 다시 맞추는 중입니다.
 	Edits of yours on objects someone else deleted were not kept: {n}.	다른 사람이 지운 개체에 한 내 편집은 남지 않았습니다: {n}개.
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	서버에서 개체 번호를 더 받는 중에 만든 개체를 지웠습니다: {n}개. 잠시 뒤 다시 하세요.

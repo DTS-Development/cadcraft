@@ -1571,3 +1571,4 @@ menu	View	ხედი
 	An object was too large to share with the others, so your change to it was undone.	ობიექტი ზედმეტად დიდი იყო გასაზიარებლად, ამიტომ მასზე თქვენი ცვლილება გაუქმდა.
 	The server did not accept your change to an object, so it was undone.	სერვერმა ობიექტზე თქვენი ცვლილება არ მიიღო, ამიტომ გაუქმდა.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	სერვერიდან მოდის ობიექტის ახალი ნომრები. არაფერი შეცვლილა; ცოტა ხანში სცადეთ ხელახლა
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	წაიშალა ობიექტები, რომლებიც ახალი ნომრების მოლოდინში შეიქმნა: {n}. ცოტა ხანში სცადეთ ხელახლა.

@@ -28,8 +28,10 @@ impl Session {
     /// another editor's.
     pub(crate) fn refuse_non_finite(&mut self, uid: Option<u64>, before: &Arc<Drawing>, selection: &[Handle], cmd: &str) -> crate::Result<()> {
         // Inside a LISP routine the routine's end undoes it all (it may have made objects outside
-        // any command), so the overrun is left for it to see.
-        let in_routine = self.lisp_groups_undo();
+        // any command), so the overrun is left for it to see; so is it for a command still open
+        // around this one (a transparent command, or one run while it prompts): the overrun may
+        // be that command's, which is refused whole when it ends.
+        let in_routine = self.lisp_groups_undo() || self.running.is_some() || self.suspended.is_some();
         let st = match uid {
             Some(uid) => self.docs.iter_mut().find(|d| d.uid == uid),
             None => self.state_mut().ok(),

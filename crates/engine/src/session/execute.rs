@@ -84,6 +84,12 @@ impl Session {
         }
         let result = match (result, &before) {
             (Ok(v), Some((doc, sel, uid))) if spec.undoable => self.refuse_non_finite(Some(*uid), doc, sel, spec.id).map(|()| v),
+            // A failed command that made numbers outside the lease is undone too (its error stays):
+            // the overrun is never left for the next command.
+            (Err(e), Some((doc, sel, uid))) if spec.undoable => {
+                let _ = self.refuse_non_finite(Some(*uid), doc, sel, spec.id);
+                Err(e)
+            }
             (r, _) => r,
         };
         let grouped = self.lisp_groups_undo();

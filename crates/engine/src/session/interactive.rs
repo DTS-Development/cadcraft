@@ -403,7 +403,8 @@ impl Session {
                 Ok(())
             }
             Err(EngineError::Internal(id, m)) => {
-                // Restore and end the command.
+                // Restore and end the command (the overrun it may have made goes with it).
+                let _ = self.refuse_non_finite(None, &run.before, &run.selection_before, &run.id);
                 if let Ok(st) = self.state_mut() {
                     st.doc = run.before.clone();
                 }

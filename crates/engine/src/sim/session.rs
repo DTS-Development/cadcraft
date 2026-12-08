@@ -39,6 +39,8 @@ pub struct SimDoc {
     /// worked out for: a quiet frame asks several times, and a read-only drawing with edits not
     /// sent asks every frame (each answer compares the drawings).
     quiet: RefCell<Option<(Weak<cadcraft_doc::Drawing>, u64, bool)>>,
+    /// Objects numbered outside the lease taken off the drawing unsent, not yet told.
+    spare_dropped: usize,
 }
 
 impl SimDoc {
@@ -132,7 +134,7 @@ impl Session {
             lost = state.reapply(d, Arc::make_mut(&mut st.doc));
             st.revision += 1;
         }
-        st.sim = Some(Box::new(SimDoc { state, held: VecDeque::new(), quiet: RefCell::new(None) }));
+        st.sim = Some(Box::new(SimDoc { state, held: VecDeque::new(), quiet: RefCell::new(None), spare_dropped: 0 }));
         Ok(lost)
     }
 
@@ -191,6 +193,14 @@ impl Session {
             return None;
         }
         let out = sim.state.take_outgoing(&st.doc, max_bytes, max_ops);
+        let spare = sim.state.take_spare();
+        if !spare.is_empty() {
+            // Taken back (the drawing is quiet), with the rest sent next time.
+            sim.spare_dropped += spare.len();
+            sim.held.push_back(Held::Revert(spare));
+            let _ = self.sim_flush();
+            return None;
+        }
         // Nothing went and nothing is in flight: nothing is unsent.
         if out.is_none() && !sim.state.inflight() {
             sim.keep(&st.doc, true);
@@ -347,6 +357,12 @@ impl Session {
     /// How many things this editor had unordered changes on that others deleted since the last call.
     pub fn sim_take_lost(&mut self) -> usize {
         self.state_mut().ok().and_then(|st| st.sim.as_mut()).map_or(0, |s| s.state.take_lost())
+    }
+
+    /// How many objects numbered outside the lease were taken off the drawing unsent since the
+    /// last call (a command that ran out of numbers was not undone).
+    pub fn sim_take_spare_dropped(&mut self) -> usize {
+        self.state_mut().ok().and_then(|st| st.sim.as_mut()).map_or(0, |s| std::mem::take(&mut s.spare_dropped))
     }
 
     /// Numbers left in the lease.

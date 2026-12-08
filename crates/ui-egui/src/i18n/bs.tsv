@@ -1503,3 +1503,4 @@ menu	Modify	Izmijeni
 	An object was too large to share with the others, so your change to it was undone.	Objekat je bio prevelik za dijeljenje; vaša izmjena je poništena.
 	The server did not accept your change to an object, so it was undone.	Server nije prihvatio vašu izmjenu objekta; poništena je.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	novi brojevi objekata stižu sa servera. Ništa nije promijenjeno; pokušajte ponovo za trenutak
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Uklonjeni objekti napravljeni dok su novi brojevi objekata stizali: {n}. Pokušajte ponovo za trenutak.

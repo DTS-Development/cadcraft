@@ -1082,3 +1082,4 @@
 	An object was too large to share with the others, so your change to it was undone.	Un objet était trop volumineux pour être partagé : votre modification a été annulée.
 	The server did not accept your change to an object, so it was undone.	Le serveur n’a pas accepté votre modification d’un objet : elle a été annulée.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	d’autres numéros d’objet arrivent du serveur. Rien n’a été modifié ; réessayez dans un instant
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Objets créés pendant l’arrivée de nouveaux numéros d’objet, supprimés : {n}. Réessayez dans un instant.

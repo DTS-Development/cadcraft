@@ -1102,3 +1102,4 @@
 	An object was too large to share with the others, so your change to it was undone.	Ein Objekt war zu groß, um es mit den anderen zu teilen; Ihre Änderung daran wurde zurückgenommen.
 	The server did not accept your change to an object, so it was undone.	Der Server hat Ihre Änderung an einem Objekt nicht angenommen; sie wurde zurückgenommen.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	weitere Objektnummern sind vom Server unterwegs. Es wurde nichts geändert; versuchen Sie es gleich noch einmal
+	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Objekte, die erstellt wurden, während weitere Objektnummern unterwegs waren, wurden entfernt: {n}. Versuchen Sie es gleich noch einmal.

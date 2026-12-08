@@ -403,3 +403,30 @@ fn a_change_refused_for_good_goes_back_to_the_servers_state() {
     assert_eq!(color(&n.s[1], L2), format!("{:?}", Color::from_aci(3)));
     assert!(!n.s[0].sim_pending());
 }
+
+/// The last guard: an object numbered outside the lease that a command left on the drawing (its
+/// number may be another editor's) is never sent; it is taken off and the rest goes.
+#[test]
+fn an_object_numbered_outside_the_lease_is_never_sent() {
+    let mut n = Net::start(2);
+    let spare = cadcraft_doc::LEASE_LIMIT + 7;
+    {
+        let st = n.s[0].state_mut().unwrap();
+        let line = Entity::new(Handle(spare), EntityKind::Line(Line { a: Vec3::ZERO, b: Vec3::new(1.0, 0.0, 0.0) }));
+        Arc::make_mut(&mut st.doc).model.push(line);
+    }
+    set(&mut n.s[0], L1, json!({"color": 2}));
+    let mut sent = vec![];
+    for _ in 0..3 {
+        if let Some(o) = n.s[0].sim_take_outgoing(usize::MAX, MAX_BUNDLE_OPS) {
+            sent.extend(o.ops.iter().map(|r| r.item.clone()));
+            n.s[0].sim_fail();
+        }
+    }
+    assert!(!sent.contains(&Item::Ent(spare)), "{sent:?}");
+    assert!(sent.contains(&Item::Ent(L1)));
+    assert!(ent(&n.s[0], spare).is_none(), "taken off the drawing");
+    n.settle();
+    n.converged();
+    assert!(!n.s[0].sim_pending());
+}
