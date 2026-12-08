@@ -202,6 +202,15 @@ pub fn font_format_ok(format: &str) -> bool {
     matches!(format, "ttf" | "otf")
 }
 
+/// The longest `collab-cursors` message taken, in characters of its JSON (as grid): 200 people
+/// with a name, a colour and a place of at most 1 KiB each fit; a longer one is dropped.
+pub const MAX_CURSORS_JSON: usize = 512 * 1024;
+
+/// Whether a `cadcraft:collab-*` message of `kind` whose JSON is `len` characters is taken.
+pub fn collab_fits(kind: &str, len: usize) -> bool {
+    kind != "cadcraft:collab-cursors" || len <= MAX_CURSORS_JSON
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,5 +302,13 @@ mod tests {
         assert_eq!(info["layouts"], serde_json::json!(["Layout1"]));
         assert!(info.get("selection").is_none() && info.get("undo").is_none() && info.get("entities").is_none());
         assert_eq!(info["readNotes"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn a_cursors_message_over_the_limit_is_dropped() {
+        assert!(collab_fits("cadcraft:collab-cursors", MAX_CURSORS_JSON));
+        assert!(!collab_fits("cadcraft:collab-cursors", MAX_CURSORS_JSON + 1));
+        // The edits are capped by the server (1 MiB each) and a replay holds many.
+        assert!(collab_fits("cadcraft:collab-apply", 8 * MAX_CURSORS_JSON));
     }
 }

@@ -377,7 +377,9 @@ impl Bridge {
                     opens.borrow_mut().push(PendingOpen { name, bytes, view, overrides: policy_overrides(&data), sync: on });
                 }
                 Some(kind) if kind.starts_with("cadcraft:collab-") => {
-                    let Some(m) = to_json(&data) else { return log::warn!("a {kind} message could not be read") };
+                    let Some(m) = to_json(&data, |len| gate::collab_fits(kind, len)) else {
+                        return log::warn!("a {kind} message could not be read or was too long");
+                    };
                     sync.borrow_mut().inbox.push_back(m);
                 }
                 Some("cadcraft:request-bytes") => {
@@ -466,9 +468,13 @@ fn to_js(v: &serde_json::Value) -> Option<JsValue> {
     js_sys::JSON::parse(&v.to_string()).ok()
 }
 
-/// A message as JSON (the simultaneous-editing messages are plain data).
-fn to_json(data: &JsValue) -> Option<serde_json::Value> {
+/// A message as JSON (the simultaneous-editing messages are plain data), when `fits` takes the
+/// length of its text.
+fn to_json(data: &JsValue, fits: impl Fn(usize) -> bool) -> Option<serde_json::Value> {
     let text = js_sys::JSON::stringify(data).ok()?.as_string()?;
+    if !fits(text.len()) {
+        return None;
+    }
     serde_json::from_str(&text).ok()
 }
 
