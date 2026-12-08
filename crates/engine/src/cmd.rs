@@ -3,7 +3,7 @@
 
 pub(crate) mod annoscale;
 mod annotate;
-mod array;
+pub(crate) mod array;
 mod audit;
 pub(crate) mod blocks;
 pub mod clipboard;

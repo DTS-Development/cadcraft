@@ -17,14 +17,18 @@
 //! takes the server's state for what it sent (see there).
 
 pub mod frac;
-mod model;
-mod state;
 #[cfg(test)]
 mod ids_tests;
+mod model;
+mod session;
+#[cfg(test)]
+mod session_tests;
+mod state;
 #[cfg(test)]
 mod tests;
 
-pub use model::{Idx, apply, diff, personal_var, unchanged};
+pub use model::{Idx, apply, diff, personal_var, restore, unchanged};
+pub use session::{Carry, SimDoc};
 pub use state::{Dropped, MAX_BUNDLE_OPS, Outgoing, SimState};
 
 use cadcraft_doc::Drawing;

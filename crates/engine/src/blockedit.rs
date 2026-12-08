@@ -229,7 +229,7 @@ impl DocState {
             return Err(EngineError::Other(format!("The Block Editor is already open on \"{open}\"; close it first (BCLOSE).")));
         }
         if name.trim().eq_ignore_ascii_case(CURRENT_DRAWING) {
-            let host = Box::new(self.clone());
+            let host = Box::new(DocState { sim: None, ..self.clone() });
             let editor = self.doc.clone();
             self.enter_block_editor(BlockEdit {
                 name: CURRENT_DRAWING.into(),
@@ -257,7 +257,7 @@ impl DocState {
         d.groups.clear();
         d.constraints.clear();
         d.hidden_objects.clear();
-        let host = Box::new(self.clone());
+        let host = Box::new(DocState { sim: None, ..self.clone() });
         let editor = Arc::new(d);
         self.doc = editor.clone();
         self.enter_block_editor(BlockEdit { name: block.name.clone(), host, saved: editor, original: block.entities.clone(), base, current: false });
@@ -312,8 +312,9 @@ impl DocState {
         let Some(be) = &mut self.block_edit else { return Ok(()) };
         let before = be.host.doc.clone();
         let selection = be.host.selection.clone();
-        be.host.push_undo(Snapshot { label: UNDO_LABEL.into(), doc: before, selection });
+        // The step's drawing after it is the host's new one (kept for undo while edited together).
         be.host.doc = Arc::new(d);
+        be.host.push_undo(Snapshot { label: UNDO_LABEL.into(), doc: before, selection, after: None });
         be.host.revision += 1;
         be.original = original;
         be.saved = editor;

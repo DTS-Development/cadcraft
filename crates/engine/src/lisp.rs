@@ -500,7 +500,7 @@ impl Session {
                 self.lisp_last = Some(result);
                 return;
             }
-            st.push_undo(crate::Snapshot { label: run.label.clone(), doc, selection: sel });
+            st.push_undo(crate::Snapshot { label: run.label.clone(), doc, selection: sel, after: None });
             st.revision += 1;
         }
         self.lisp_last = Some(result);

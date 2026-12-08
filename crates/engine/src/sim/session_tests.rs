@@ -1,0 +1,346 @@
+//! Simultaneous editing on sessions: what arrives waits for a command that changed the drawing,
+//! undo takes back only one's own step, a reset keeps what was not ordered.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use cadcraft_color::Color;
+use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Line};
+use cadcraft_geom::Vec3;
+use serde_json::{Value, json};
+
+use super::model::canon;
+use super::*;
+use crate::Session;
+
+enum Msg {
+    Ack(u64),
+    Remote(u64, u64, Vec<Reg>),
+}
+
+/// Editors of one drawing and a server that orders what they send (delivered when asked).
+struct Net {
+    s: Vec<Session>,
+    rev: u64,
+    inbox: Vec<VecDeque<Msg>>,
+}
+
+const L1: u64 = 0x100;
+const L2: u64 = 0x101;
+const L3: u64 = 0x102;
+
+fn base() -> Drawing {
+    let mut d = Drawing::new_metric();
+    for (i, h) in [L1, L2, L3].into_iter().enumerate() {
+        let y = i as f64 * 10.0;
+        d.model.push(Entity::new(Handle(h), EntityKind::Line(Line { a: Vec3::new(0.0, y, 0.0), b: Vec3::new(10.0, y, 0.0) })));
+    }
+    d.handseed = 0x103;
+    d
+}
+
+fn editor(d: Drawing, meta: Option<&Value>, rev: u64, from: u64) -> Session {
+    let mut s = Session::empty();
+    s.open_drawing(d, "shared", None);
+    s.sim_enable(meta, rev, 0, None).unwrap();
+    assert!(s.sim_add_ids(from, 0x1000));
+    s
+}
+
+impl Net {
+    fn start(n: usize) -> Net {
+        let s = (0..n).map(|i| editor(base(), None, 0, 0x10000 * (i as u64 + 1))).collect();
+        Net { s, rev: 0, inbox: (0..n).map(|_| VecDeque::new()).collect() }
+    }
+
+    /// Editor `i` sends what it has, if it may; the server orders it.
+    fn send(&mut self, i: usize) -> bool {
+        let Some(o) = self.s[i].sim_take_outgoing(usize::MAX, MAX_BUNDLE_OPS) else { return false };
+        self.rev += 1;
+        for (j, inbox) in self.inbox.iter_mut().enumerate() {
+            inbox.push_back(if j == i { Msg::Ack(self.rev) } else { Msg::Remote(o.base, self.rev, o.ops.clone()) });
+        }
+        true
+    }
+
+    fn deliver(&mut self, i: usize) {
+        while let Some(m) = self.inbox[i].pop_front() {
+            match m {
+                Msg::Ack(rev) => self.s[i].sim_ack(rev).unwrap(),
+                Msg::Remote(base, rev, ops) => self.s[i].sim_receive(base, rev, ops).unwrap(),
+            }
+        }
+    }
+
+    /// Everyone sends and takes everything until nothing moves.
+    fn settle(&mut self) {
+        loop {
+            let mut moved = false;
+            for i in 0..self.s.len() {
+                moved |= self.send(i);
+            }
+            for i in 0..self.s.len() {
+                moved |= !self.inbox[i].is_empty();
+                self.deliver(i);
+                moved |= self.s[i].sim_flush().unwrap();
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
+
+    fn converged(&self) -> Value {
+        let c = canon(self.s[0].doc().unwrap());
+        for s in &self.s[1..] {
+            assert_eq!(canon(s.doc().unwrap()), c);
+        }
+        c
+    }
+}
+
+fn set(s: &mut Session, h: u64, p: Value) {
+    let mut p = p;
+    p["handles"] = json!([Handle(h).hex()]);
+    s.execute("properties.set", &p).unwrap();
+}
+
+fn ent(s: &Session, h: u64) -> Option<Arc<Entity>> {
+    s.doc().unwrap().entity(Handle(h)).cloned()
+}
+
+fn color(s: &Session, h: u64) -> String {
+    format!("{:?}", ent(s, h).unwrap().common.color)
+}
+
+fn order(s: &Session) -> Vec<u64> {
+    s.doc().unwrap().model.iter().map(|e| e.handle.0).collect()
+}
+
+/// A takes back its colour; B's thickness on the same line and colour on another stay. Undo
+/// that swapped the whole drawing back took B's changes back too, for everyone.
+#[test]
+fn undo_takes_back_my_step_only_and_redo_brings_it_again() {
+    let run = |selective: bool| {
+        let mut n = Net::start(2);
+        n.s[0].state_mut().unwrap().sim_undo = selective;
+        let red0 = color(&n.s[0], L1);
+        set(&mut n.s[0], L1, json!({"color": 1}));
+        n.settle();
+        set(&mut n.s[1], L1, json!({"thickness": 2.0}));
+        set(&mut n.s[1], L2, json!({"color": 3}));
+        n.settle();
+        n.s[0].undo().unwrap();
+        n.settle();
+        n.converged();
+        let a = &n.s[0];
+        (color(a, L1) == red0, ent(a, L1).unwrap().common.thickness, color(a, L2), n)
+    };
+    let (back, thick, c2, _) = run(false);
+    assert!(back);
+    assert_eq!(thick, 0.0, "the whole drawing swapped back: B's thickness is gone");
+    let (back, thick, c2_kept, mut n) = run(true);
+    assert!(back, "my colour went back");
+    assert_eq!(thick, 2.0, "B's thickness stays");
+    assert_ne!(c2_kept, c2);
+    n.s[0].redo().unwrap();
+    n.settle();
+    n.converged();
+    assert_eq!(color(&n.s[1], L1), format!("{:?}", Color::from_aci(1)));
+    assert_eq!(ent(&n.s[1], L1).unwrap().common.thickness, 2.0);
+}
+
+/// Undo of ERASE brings the line back where it was in the draw order, with what B added since
+/// on top, on every editor.
+#[test]
+fn undo_of_erase_puts_it_back_in_its_place() {
+    let mut n = Net::start(2);
+    n.s[0].execute("erase", &json!({"handles": [Handle(L2).hex()]})).unwrap();
+    n.settle();
+    n.s[1].execute("line", &json!({"points": [[0, 50], [10, 50]]})).unwrap();
+    n.settle();
+    n.s[0].undo().unwrap();
+    n.settle();
+    n.converged();
+    let o = order(&n.s[0]);
+    assert_eq!(o.len(), 4);
+    assert_eq!(&o[..3], &[L1, L2, L3]);
+    // Redo erases it again, B's line stays.
+    n.s[0].redo().unwrap();
+    n.settle();
+    n.converged();
+    assert_eq!(order(&n.s[1]).len(), 3);
+    assert!(ent(&n.s[1], L2).is_none());
+}
+
+/// An UNDO BEgin…End group is one step: undone, both changes go back. What arrived while it was
+/// open waited and stays.
+#[test]
+fn undo_of_a_group_takes_back_its_steps() {
+    let mut n = Net::start(2);
+    let c0 = color(&n.s[0], L1);
+    n.s[0].state_mut().unwrap().begin_undo_group();
+    set(&mut n.s[0], L1, json!({"color": 1}));
+    set(&mut n.s[0], L3, json!({"color": 2}));
+    set(&mut n.s[1], L2, json!({"color": 5}));
+    n.send(1);
+    n.deliver(0);
+    assert_ne!(color(&n.s[0], L2), color(&n.s[1], L2), "held while the group is open");
+    n.s[0].state_mut().unwrap().end_undo_group();
+    n.settle();
+    n.s[0].undo().unwrap();
+    n.settle();
+    n.converged();
+    assert_eq!(color(&n.s[0], L1), c0);
+    assert_eq!(color(&n.s[0], L3), c0);
+    assert_eq!(color(&n.s[0], L2), format!("{:?}", Color::from_aci(5)));
+}
+
+/// BSAVE is one step of the drawing: undone, the block goes. The Block Editor keeps no second
+/// sync state.
+#[test]
+fn a_block_saved_in_the_block_editor_can_be_undone() {
+    let mut n = Net::start(2);
+    let st = n.s[0].state_mut().unwrap();
+    st.open_block_editor("PART", true).unwrap();
+    assert!(st.block_edit.as_ref().unwrap().host.sim.is_none());
+    assert!(st.sim.is_some());
+    n.s[0].execute("line", &json!({"points": [[0, 0], [1, 1]]})).unwrap();
+    let st = n.s[0].state_mut().unwrap();
+    st.save_block_editor(None).unwrap();
+    st.close_block_editor(false).unwrap();
+    n.settle();
+    assert!(n.s[1].doc().unwrap().block("PART").is_some());
+    n.s[0].undo().unwrap();
+    n.settle();
+    n.converged();
+    assert!(n.s[1].doc().unwrap().block("PART").is_none());
+}
+
+/// What arrives while a command has changed the drawing waits until it ends; Esc then keeps it.
+#[test]
+fn what_arrives_during_a_command_waits_and_esc_keeps_it() {
+    for finish in [true, false] {
+        let mut n = Net::start(2);
+        n.s[0].cmdline("line 0,30 5,30 5,35").unwrap();
+        assert!(n.s[0].running.is_some());
+        set(&mut n.s[1], L1, json!({"color": 4}));
+        n.settle();
+        let blue = format!("{:?}", Color::from_aci(4));
+        assert_ne!(color(&n.s[0], L1), blue, "waits while LINE runs");
+        assert_eq!(order(&n.s[1]).len(), 3, "and LINE's segments are not sent while it runs");
+        if finish {
+            n.s[0].cmdline("").unwrap();
+        } else {
+            n.s[0].cancel();
+        }
+        assert!(n.s[0].running.is_none());
+        n.settle();
+        n.converged();
+        assert_eq!(color(&n.s[0], L1), blue);
+        // LINE keeps the segments drawn when it is cancelled, as in AutoCAD.
+        assert_eq!(order(&n.s[1]).len(), 5);
+    }
+}
+
+/// A command still at its first prompt takes what arrives and starts from it: Esc keeps it.
+#[test]
+fn a_command_at_its_first_prompt_takes_what_arrives() {
+    let mut n = Net::start(2);
+    n.s[0].cmdline("line").unwrap();
+    set(&mut n.s[1], L1, json!({"color": 4}));
+    n.settle();
+    let blue = format!("{:?}", Color::from_aci(4));
+    assert_eq!(color(&n.s[0], L1), blue);
+    assert!(Arc::ptr_eq(&n.s[0].running.as_ref().unwrap().before, &n.s[0].state().unwrap().doc));
+    n.s[0].cancel();
+    assert_eq!(color(&n.s[0], L1), blue);
+}
+
+/// Others' edits do not make the drawing unsaved here.
+#[test]
+fn what_arrives_keeps_a_saved_drawing_saved() {
+    let mut n = Net::start(2);
+    assert!(!n.s[0].state().unwrap().is_dirty());
+    set(&mut n.s[1], L1, json!({"color": 4}));
+    n.settle();
+    assert!(!n.s[0].state().unwrap().is_dirty());
+    assert!(n.s[1].state().unwrap().is_dirty());
+}
+
+/// Starting again from a new snapshot keeps what was not ordered and the lease.
+#[test]
+fn a_reset_keeps_my_unsent_edits_and_lease() {
+    let mut n = Net::start(2);
+    set(&mut n.s[1], L2, json!({"color": 5}));
+    n.settle();
+    set(&mut n.s[0], L1, json!({"color": 1}));
+    n.s[0].execute("line", &json!({"points": [[0, 70], [9, 70]]})).unwrap();
+    let mine = *order(&n.s[0]).last().unwrap();
+    // Meanwhile B changed more; A starts again from B's snapshot.
+    set(&mut n.s[1], L3, json!({"color": 6}));
+    n.send(1);
+    n.inbox[0].clear();
+    n.deliver(1);
+    let (snap, meta, rev) = n.s[1].sim_snapshot().unwrap();
+    let carry = n.s[0].sim_take_carry().unwrap();
+    assert!(!carry.is_empty());
+    let mut a = Session::empty();
+    a.open_drawing(snap, "shared", None);
+    assert_eq!(a.sim_enable(Some(&meta), rev, 0, Some(carry)).unwrap(), 0);
+    n.s[0] = a;
+    assert!(ent(&n.s[0], mine).is_some());
+    assert_eq!(color(&n.s[0], L3), format!("{:?}", Color::from_aci(6)));
+    n.settle();
+    n.converged();
+    assert_eq!(color(&n.s[1], L1), format!("{:?}", Color::from_aci(1)));
+    assert!(ent(&n.s[1], mine).is_some());
+    // The lease went on: the next line is numbered after the first.
+    n.s[0].execute("line", &json!({"points": [[0, 80], [9, 80]]})).unwrap();
+    assert_eq!(*order(&n.s[0]).last().unwrap(), mine + 1);
+}
+
+/// Three editors drawing, recolouring, erasing, undoing and redoing at random, with bundles
+/// arriving late: they end with the same drawing.
+#[test]
+fn random_edits_with_undo_converge() {
+    for seed in 1..=30u64 {
+        let mut r = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let mut next = |m: u64| {
+            r ^= r << 13;
+            r ^= r >> 7;
+            r ^= r << 17;
+            r % m
+        };
+        let mut n = Net::start(3);
+        for _ in 0..60 {
+            let i = next(3) as usize;
+            let hs: Vec<u64> = order(&n.s[i]);
+            match next(8) {
+                0 | 1 => {
+                    let y = next(100) as f64;
+                    n.s[i].execute("line", &json!({"points": [[0, y], [5, y]]})).unwrap();
+                }
+                2 if !hs.is_empty() => set(&mut n.s[i], hs[next(hs.len() as u64) as usize], json!({"color": next(7) + 1})),
+                3 if !hs.is_empty() => set(&mut n.s[i], hs[next(hs.len() as u64) as usize], json!({"thickness": next(5) as f64})),
+                4 if hs.len() > 1 => {
+                    n.s[i].execute("erase", &json!({"handles": [Handle(hs[next(hs.len() as u64) as usize]).hex()]})).unwrap();
+                }
+                5 => {
+                    n.s[i].undo().unwrap();
+                }
+                6 => {
+                    n.s[i].redo().unwrap();
+                }
+                _ => {
+                    n.send(i);
+                    let j = next(3) as usize;
+                    n.deliver(j);
+                }
+            }
+        }
+        n.settle();
+        n.converged();
+    }
+}

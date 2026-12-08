@@ -1255,6 +1255,183 @@ fn apply_block(doc: &mut Drawing, idx: &mut Idx, name: &str, w: &[(&str, Option<
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Undo while edited together
+
+/// Every shared property of `item` in `doc`, `$` included; None when it is not there.
+fn props_of(doc: &Drawing, item: &Item) -> Option<Props> {
+    match item {
+        Item::Head => Some(shared_header(doc).into_iter().filter_map(|(k, v)| Some((k.clone(), serde_json::to_value(v).ok()?))).collect()),
+        Item::Draw => {
+            let mut m = Map::new();
+            m.insert("parametric".into(), serde_json::to_value(&doc.parametric).ok()?);
+            m.insert("constraints".into(), serde_json::to_value(&doc.constraints).ok()?);
+            Some(m)
+        }
+        Item::Ent(h) => {
+            let c = locate(doc, Handle(*h))?;
+            let e = store_of(doc, &c)?.get(Handle(*h))?;
+            let (t, mut m) = ent_props(e);
+            m.insert(P_EXISTS.into(), exists_val(&c, &t));
+            Some(m)
+        }
+        Item::Rec(Tab::Block, name) => {
+            let b = doc.block(name).filter(|b| b.name.eq_ignore_ascii_case(name))?;
+            let mut m = rec_props(Tab::Block, &**b);
+            m.insert(P_EXISTS.into(), Value::Bool(true));
+            Some(m)
+        }
+        Item::Rec(t, name) => {
+            let t = *t;
+            let mut m: Props = with_list!(t, v = [&] doc => v.iter().find(|r| shared(t, r.rname()) && r.rname().eq_ignore_ascii_case(name)).map(|r| rec_props(t, r)), None)?;
+            m.insert(P_EXISTS.into(), Value::Bool(true));
+            Some(m)
+        }
+    }
+}
+
+/// The entity below each one in a list (None for the bottom one).
+fn below_of(s: &EntityStore) -> HashMap<u64, Option<u64>> {
+    let mut out = HashMap::with_capacity(s.len());
+    let mut prev = None;
+    for e in s.iter() {
+        out.insert(e.handle.0, prev);
+        prev = Some(e.handle.0);
+    }
+    out
+}
+
+/// Takes a step back (or forward again) on a drawing edited together: `after` is the drawing right
+/// after the step, `before` the one before it, `cur` the drawing now (with others' edits since).
+/// A property goes back to its `before` value only while it still has the step's value; one that
+/// someone else changed since keeps theirs. What the step deleted comes back where it was (above
+/// the object it was above, when that is still there); what it made goes. Only `cur` changes:
+/// what goes out is its difference from what was sent, as for any edit, and new order keys are
+/// made then.
+pub fn restore(cur: &mut Drawing, idx: &mut Idx, before: &Drawing, after: &Drawing) {
+    // What the step did, as writes from `after` to `before`, on keys of its own (never kept).
+    let mut scratch = Idx::init(after);
+    let from = scratch.clone();
+    let ops = diff(after, &from, before, &mut scratch);
+    let mut keep = vec![];
+    for (item, ch) in group(&ops) {
+        let (a, c) = (props_of(after, &item), props_of(cur, &item));
+        for (p, v) in ch {
+            if p == P_ORDER {
+                continue;
+            }
+            let ok = if p == P_EXISTS {
+                match (&v, &c) {
+                    // The step made it: it goes (whatever was changed on it since).
+                    (None, c) => c.is_some(),
+                    // The step deleted it: it comes back unless it is there again.
+                    (Some(_), None) => a.is_none(),
+                    // Moved to another list or another kind: back while still where the step put it.
+                    (Some(_), Some(cm)) => a.as_ref().is_some_and(|am| am.get(P_EXISTS) == cm.get(P_EXISTS)),
+                }
+            } else {
+                a.as_ref().and_then(|m| m.get(&p)) == c.as_ref().and_then(|m| m.get(&p))
+            };
+            if ok {
+                keep.push(Reg { item: item.clone(), prop: p, val: v });
+            }
+        }
+    }
+    // Where each object of a list the step changed sat before and after it, and sits now.
+    let (bs, as_) = (stores(before), stores(after));
+    let after_by: HashMap<&Cont, &EntityStore> = as_.iter().map(|(c, s)| (c, *s)).collect();
+    let mut moves: Vec<(Cont, Vec<u64>, HashSet<u64>)> = vec![];
+    for (c, s) in &bs {
+        let a = after_by.get(c);
+        if a.is_some_and(|a| a.same_as(s)) {
+            continue;
+        }
+        let (pb, pa) = (below_of(s), a.map(|a| below_of(a)).unwrap_or_default());
+        let pc = store_of(cur, c).map(below_of).unwrap_or_default();
+        let place: HashSet<u64> = s
+            .iter()
+            .map(|e| e.handle.0)
+            .filter(|h| {
+                let was = pa.get(h);
+                // Not moved by the step; or moved again since (by someone else): it stays.
+                was != pb.get(h) && pc.get(h).is_none_or(|now| Some(now) == was)
+            })
+            .collect();
+        if !place.is_empty() {
+            moves.push((c.clone(), s.iter().map(|e| e.handle.0).collect(), place));
+        }
+    }
+    apply(cur, idx, &keep, &mut ApplyCx::default());
+    for (c, order, place) in moves {
+        if let Some(s) = store_mut(cur, &c) {
+            put_back(s, &order, &place);
+        }
+    }
+    restore_local(cur, before, after);
+}
+
+/// Puts each of `place` above the object below it in `order` (the list as it was), or at the
+/// bottom; the rest keep their order.
+fn put_back(s: &mut EntityStore, order: &[u64], place: &HashSet<u64>) {
+    let here: HashSet<u64> = s.iter().map(|e| e.handle.0).collect();
+    let mut on: HashMap<Option<u64>, Vec<u64>> = HashMap::new();
+    let mut anchor = None;
+    for h in order.iter().filter(|h| here.contains(h)) {
+        if place.contains(h) {
+            on.entry(anchor).or_default().push(*h);
+        } else {
+            anchor = Some(*h);
+        }
+    }
+    let mut pos: HashMap<u64, usize> = HashMap::with_capacity(here.len());
+    let mut n = 0usize;
+    let mut put = |h: u64, pos: &mut HashMap<u64, usize>| {
+        pos.insert(h, n);
+        n += 1;
+    };
+    for h in on.remove(&None).unwrap_or_default() {
+        put(h, &mut pos);
+    }
+    for e in s.iter() {
+        let h = e.handle.0;
+        if place.contains(&h) {
+            continue;
+        }
+        put(h, &mut pos);
+        for x in on.remove(&Some(h)).unwrap_or_default() {
+            put(x, &mut pos);
+        }
+    }
+    s.sort_by_key(|e| pos.get(&e.handle.0).copied().unwrap_or(usize::MAX));
+}
+
+/// What is not shared goes back too, the same way (each user's settings, hidden objects…).
+fn restore_local(cur: &mut Drawing, before: &Drawing, after: &Drawing) {
+    let names: HashSet<&String> = before.header.vars.keys().chain(after.header.vars.keys()).filter(|k| personal_var(k)).collect();
+    for k in names {
+        if cur.header.vars.get(k) == after.header.vars.get(k) {
+            match before.header.vars.get(k) {
+                Some(v) => cur.header.vars.insert(k.clone(), v.clone()),
+                None => cur.header.vars.remove(k),
+            };
+        }
+    }
+    if cur.hidden_objects == after.hidden_objects {
+        cur.hidden_objects.clone_from(&before.hidden_objects);
+    }
+    if cur.ucs_previous == after.ucs_previous {
+        cur.ucs_previous.clone_from(&before.ucs_previous);
+    }
+    if cur.active_layout == after.active_layout {
+        cur.active_layout.clone_from(&before.active_layout);
+    }
+    let active = |d: &Drawing| d.vports.iter().filter(|v| v.is_active()).cloned().collect::<Vec<_>>();
+    if active(cur) == active(after) {
+        cur.vports.retain(|v| !v.is_active());
+        cur.vports.extend(active(before));
+    }
+}
+
 /// Everything shared of a drawing in a form two drawings compare by (tests).
 #[cfg(test)]
 pub(crate) fn canon(doc: &Drawing) -> Value {

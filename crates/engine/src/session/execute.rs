@@ -93,7 +93,7 @@ impl Session {
             && let Some(st) = self.docs.iter_mut().find(|d| d.uid == uid)
             && !Arc::ptr_eq(&doc, &st.doc)
         {
-            let snap = Snapshot { label: spec.label.to_string(), doc, selection: sel };
+            let snap = Snapshot { label: spec.label.to_string(), doc, selection: sel, after: None };
             // Inside a LISP routine the routine's single undo step records it, and the routine
             // keeps it for U inside it.
             if grouped {
@@ -126,7 +126,7 @@ impl Session {
         }
         let st = self.state_mut()?;
         let Some(snap) = st.undo.pop() else { return Ok(None) };
-        let cur = st.swap_in(snap);
+        let cur = st.step(snap);
         let label = cur.label.clone();
         st.redo.push(cur);
         self.lisp_rebase();
@@ -140,7 +140,7 @@ impl Session {
         }
         let st = self.state_mut()?;
         let Some(snap) = st.redo.pop() else { return Ok(None) };
-        let cur = st.swap_in(snap);
+        let cur = st.step(snap);
         let label = cur.label.clone();
         st.undo.push(cur);
         self.lisp_rebase();

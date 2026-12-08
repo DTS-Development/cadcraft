@@ -466,7 +466,7 @@ impl Session {
             {
                 st.revision += 1;
                 if self.suspended.is_none() {
-                    self.lisp_record_step(Snapshot { label: label.to_string(), doc: run.before, selection: run.selection_before });
+                    self.lisp_record_step(Snapshot { label: label.to_string(), doc: run.before, selection: run.selection_before, after: None });
                 }
             }
             return;
@@ -474,7 +474,7 @@ impl Session {
         if let Ok(st) = self.state_mut()
             && !Arc::ptr_eq(&run.before, &st.doc)
         {
-            st.push_undo(Snapshot { label: label.to_string(), doc: run.before, selection: run.selection_before });
+            st.push_undo(Snapshot { label: label.to_string(), doc: run.before, selection: run.selection_before, after: None });
             st.revision += 1;
         }
     }

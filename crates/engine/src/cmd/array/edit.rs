@@ -50,6 +50,11 @@ fn array_of(d: &Drawing, h: Handle) -> Result<(Insert, Arc<Block>, ArrayParams)>
 }
 
 /// The open ARRAYEDIT Source, if any: the array block holding it and the state.
+/// Whether an array's source objects are out for editing (ARRAYEDIT Source).
+pub(crate) fn source_open(d: &Drawing) -> bool {
+    open_edit(d).is_some()
+}
+
 fn open_edit(d: &Drawing) -> Option<(String, SourceEdit)> {
     d.blocks.iter().find_map(|(n, b)| b.array.as_ref().and_then(|a| a.editing.clone()).map(|e| (n.clone(), e)))
 }

@@ -6,6 +6,9 @@ pub struct Snapshot {
     pub label: String,
     pub doc: Arc<Drawing>,
     pub selection: Vec<Handle>,
+    /// The drawing right after the step, kept while the drawing is edited together: undo then
+    /// takes back only what the step changed ([`crate::sim::restore`]).
+    pub after: Option<Arc<Drawing>>,
 }
 
 /// [`DocState::drawn_in_viewport`] looks its handles up one by one while there is fewer than one
@@ -48,6 +51,11 @@ pub struct DocState {
     /// The fonts missing on Windows that a save last named: the next save names them again only
     /// when they change.
     pub(crate) fonts_noted: String,
+    /// Simultaneous editing, when it is on ([`crate::sim`]).
+    pub sim: Option<Box<crate::sim::SimDoc>>,
+    /// Undo steps keep the drawing after them (edited together; the Block Editor's host drawing
+    /// keeps this while the editor is open).
+    pub sim_undo: bool,
 }
 
 static NEXT_UID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -77,6 +85,8 @@ impl DocState {
             ucs_tilted_noted: false,
             erased: Default::default(),
             fonts_noted: String::new(),
+            sim: None,
+            sim_undo: false,
         }
     }
     /// The drawing has changes not saved to its file, or the Block Editor has changes not yet
@@ -86,8 +96,21 @@ impl DocState {
     }
     /// Show the drawing an undo or redo step holds, with nothing selected; returns the drawing as
     /// it was, as the step back.
+    /// Undo or redo of `snap`: edited together, only what the step changed goes back (others'
+    /// changes since stay); otherwise the step's drawing is swapped in.
+    pub(crate) fn step(&mut self, snap: Snapshot) -> Snapshot {
+        match snap.after.clone() {
+            Some(after) if self.sim.is_some() && self.block_edit.is_none() => self.sim_step(snap, after),
+            _ => self.swap_in(snap),
+        }
+    }
     pub(crate) fn swap_in(&mut self, snap: Snapshot) -> Snapshot {
-        let cur = Snapshot { label: snap.label, doc: std::mem::replace(&mut self.doc, snap.doc), selection: std::mem::take(&mut self.selection) };
+        let cur = Snapshot {
+            label: snap.label,
+            doc: std::mem::replace(&mut self.doc, snap.doc),
+            selection: std::mem::take(&mut self.selection),
+            after: None,
+        };
         self.follow_layout(&cur.doc);
         self.reconcile_untiled_twist();
         self.revision += 1;

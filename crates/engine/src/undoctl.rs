@@ -78,6 +78,10 @@ impl DocState {
     /// UNDO Control None records nothing and One keeps just this step; the stack holds at most
     /// [`MAX_UNDO`] steps.
     pub fn push_undo(&mut self, snap: Snapshot) {
+        let mut snap = snap;
+        if self.sim_undo {
+            snap.after = Some(self.doc.clone());
+        }
         self.redo.clear();
         match self.undo_ctl.control {
             Control::None => {
@@ -143,9 +147,12 @@ impl DocState {
         let Some(start) = self.undo_ctl.group.take() else { return false };
         // The first step of the group holds the drawing as it was at BEgin.
         if self.undo.len() > start {
+            // Edited together, the step ends where the group's last step did.
+            let after = self.undo.last().and_then(|s| s.after.clone());
             self.undo.truncate(start + 1);
             if let Some(first) = self.undo.get_mut(start) {
                 first.label = "Group".into();
+                first.after = after;
             }
         }
         // States inside the group no longer exist.
