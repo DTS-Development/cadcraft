@@ -344,3 +344,37 @@ fn random_edits_with_undo_converge() {
         n.converged();
     }
 }
+
+/// What is kept about a quiet drawing (so a quiet frame compares nothing) never hides an edit:
+/// one made while a bundle is in flight goes after it, one refused goes again, and one that
+/// arrives from another editor is not taken for mine.
+#[test]
+fn a_drawing_kept_as_quiet_still_sends_what_comes_after() {
+    let mut n = Net::start(2);
+    assert!(!n.s[0].sim_unconfirmed() && !n.send(0));
+    set(&mut n.s[0], L1, json!({"color": 1}));
+    assert!(n.s[0].sim_unconfirmed());
+    assert!(n.send(0));
+    set(&mut n.s[0], L2, json!({"color": 2}));
+    assert!(!n.send(0), "one bundle in flight at a time");
+    n.deliver(0);
+    assert!(n.s[0].sim_unconfirmed());
+    assert!(n.send(0));
+    n.deliver(0);
+    assert!(!n.s[0].sim_unconfirmed() && !n.send(0));
+    // Refused: it goes again.
+    set(&mut n.s[0], L3, json!({"color": 3}));
+    let first = n.s[0].sim_take_outgoing(usize::MAX, MAX_BUNDLE_OPS).unwrap();
+    n.s[0].sim_fail();
+    assert!(n.s[0].sim_unconfirmed());
+    let again = n.s[0].sim_take_outgoing(usize::MAX, MAX_BUNDLE_OPS).unwrap();
+    assert_eq!(super::encode_ops(&first.ops), super::encode_ops(&again.ops));
+    n.s[0].sim_fail();
+    n.settle();
+    // Another editor's change leaves me with nothing of mine.
+    set(&mut n.s[1], L1, json!({"color": 4}));
+    n.settle();
+    assert!(!n.s[0].sim_unconfirmed() && !n.send(0));
+    n.converged();
+    assert_eq!([L1, L2, L3].map(|h| color(&n.s[1], h)), [4, 2, 3].map(|i| format!("{:?}", Color::Index(i))));
+}

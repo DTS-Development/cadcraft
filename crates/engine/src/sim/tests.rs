@@ -419,3 +419,67 @@ fn meta_of_a_big_drawing_stays_small() {
     let idx = Idx::from_json(&meta, st.confirmed()).unwrap();
     assert_eq!(idx.len(), st.local_idx().len());
 }
+
+/// Taking another editor's edit, sending one's own and having it ordered (with an edit not sent
+/// yet on the way) never copy the whole table of order keys: on a drawing of many objects each
+/// copy is a long pause.
+#[test]
+fn order_keys_are_not_copied_whole_for_each_edit() {
+    let mut d = base();
+    for i in 0..3_000u64 {
+        d.model.push(line(0x100_000 + i, (i % 100) as f64));
+    }
+    let before = super::model::whole_copies();
+    let mut a = Ed { st: SimState::new(&d, None, 0, 0), doc: d.clone(), inbox: VecDeque::new(), next_h: 0x10000 };
+    let mut c = Ed { st: SimState::new(&d, None, 0, 0), doc: d.clone(), inbox: VecDeque::new(), next_h: 0x20000 };
+    let mut rev = 0;
+    for i in 0..20u64 {
+        modify(&mut a.doc, Handle(0x100_000 + i), |e| e.common.color = Color::Index(1));
+        // c has an edit of its own not sent yet while a's arrives.
+        modify(&mut c.doc, Handle(0x100_100 + i), |e| e.common.color = Color::Index(2));
+        let oa = a.st.take_outgoing(&a.doc, usize::MAX, usize::MAX).unwrap();
+        rev += 1;
+        a.st.ack(rev, &mut a.doc).unwrap();
+        c.st.receive(oa.base, rev, &oa.ops, &mut c.doc).unwrap();
+        assert!(c.st.pending(&c.doc));
+        let oc = c.st.take_outgoing(&c.doc, usize::MAX, usize::MAX).unwrap();
+        rev += 1;
+        c.st.ack(rev, &mut c.doc).unwrap();
+        a.st.receive(oc.base, rev, &oc.ops, &mut a.doc).unwrap();
+        assert!(!a.st.pending(&a.doc) && !c.st.pending(&c.doc));
+    }
+    assert_eq!(super::model::whole_copies() - before, 0);
+    assert_eq!(canon(&a.doc), canon(&c.doc));
+    assert_eq!(canon(a.st.confirmed()), canon(&a.doc));
+}
+
+/// The keys read the same before and after the changes go into the shared table, and a copy
+/// taken before keeps its own.
+#[test]
+fn order_keys_read_the_same_across_folds_and_copies() {
+    let d = base();
+    let mut idx = Idx::init(&d);
+    let ents = || (0x100..0x100 + 6_000u64).map(Item::Ent);
+    let mut want: std::collections::HashMap<Item, String> = ents().filter_map(|it| Some((it.clone(), idx.get(&it)?.to_string()))).collect();
+    let others = idx.len() - want.len();
+    let start = idx.clone();
+    let mut rng = Rng::new(7);
+    for n in 0..20_000u64 {
+        let it = Item::Ent(0x100 + rng.below(6_000) as u64);
+        if rng.chance(1, 3) {
+            idx.remove(&it);
+            want.remove(&it);
+        } else {
+            idx.set(it.clone(), format!("k{n}"));
+            want.insert(it, format!("k{n}"));
+        }
+    }
+    for it in ents() {
+        assert_eq!(idx.get(&it), want.get(&it).map(String::as_str), "{it:?}");
+    }
+    assert_eq!(idx.len(), want.len() + others);
+    // The copy taken before is as it was.
+    let fresh = Idx::init(&d);
+    assert_eq!(start.len(), fresh.len());
+    assert!(ents().all(|it| start.get(&it) == fresh.get(&it)));
+}

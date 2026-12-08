@@ -177,7 +177,7 @@ impl Bridge {
             glue.opened(self.open(app, last));
         }
         drop(glue);
-        self.sync(app, ctx);
+        self.sync(app, ctx, false);
         // The host's drawing is the only one: a command that added another (a locked command is
         // refused, but not every path is a command) is closed again, so no lock, tab or byte
         // request can reach a second drawing.
@@ -206,11 +206,15 @@ impl Bridge {
     }
 
     /// Simultaneous editing: takes in what came, sends what changed (before a frame and after its
-    /// edits) and wakes the app when a wait ends.
-    pub fn sync(&self, app: &mut CadApp, ctx: &egui::Context) {
+    /// edits) and wakes the app when a wait ends. `place`: my selection goes too (after the
+    /// frame's edits, once a frame).
+    pub fn sync(&self, app: &mut CadApp, ctx: &egui::Context, place: bool) {
         let now = cadcraft_ui_egui::now_ms();
         let mut glue = self.sync.borrow_mut();
         glue.pump(app, now);
+        if place {
+            glue.send_place(app);
+        }
         for text in std::mem::take(&mut glue.notes) {
             app.set_status(text);
         }

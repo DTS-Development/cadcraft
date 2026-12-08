@@ -59,6 +59,9 @@ pub struct SimState {
     client: SyncClient<Reg>,
     /// Things with edits of mine not yet ordered that another editor deleted, not yet taken.
     lost_mine: usize,
+    /// Goes up whenever the sent view or the keys of the drawing may have changed: what is
+    /// unsent stays the same while it and the drawing do (see [`SimState::changes`]).
+    changes: u64,
 }
 
 fn keys(ops: &[Reg]) -> HashSet<(Item, String)> {
@@ -103,6 +106,7 @@ impl SimState {
             local_idx: idx,
             client: SyncClient::new(rev, last_seq),
             lost_mine: 0,
+            changes: 0,
         }
     }
 
@@ -131,6 +135,12 @@ impl SimState {
         self.client.set_floor(floor);
     }
 
+    /// A count that goes up with every change of this state that can change what is unsent of
+    /// the same drawing, so a caller can keep [`SimState::unsent`]'s answer until either changes.
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
     /// What is edited here and not sent.
     pub fn unsent(&self, doc: &Drawing) -> Vec<Reg> {
         if unchanged(&self.sent, doc) {
@@ -152,9 +162,8 @@ impl SimState {
         if self.client.has_pending() || unchanged(&self.sent, doc) {
             return None;
         }
-        let mut idx = self.local_idx.clone();
-        let mut ops = diff(&self.sent, &self.sent_idx, doc, &mut idx);
-        self.local_idx = idx;
+        self.changes += 1;
+        let mut ops = diff(&self.sent, &self.sent_idx, doc, &mut self.local_idx);
         let cut = cut_at(&ops, max_bytes, max_ops.max(1));
         if cut >= ops.len() {
             // All of it goes: the sent view is the drawing again (sharing its lists).
@@ -181,6 +190,7 @@ impl SimState {
     /// The bundle in flight was refused: it goes again with the rest, from what the server has.
     /// The client keeps its log, so a change written on an earlier revision still comes in after.
     pub fn fail(&mut self) {
+        self.changes += 1;
         let _ = self.client.abandon();
         self.sent = self.confirmed.clone();
         self.sent_idx = self.confirmed_idx.clone();
@@ -191,6 +201,7 @@ impl SimState {
     /// copies of the drawing the caller keeps (undo steps…).
     pub fn ack(&mut self, rev: u64, doc: &mut Drawing) -> Result<Vec<Reg>, String> {
         let Some(b) = self.client.resend() else { return Err("no bundle in flight".into()) };
+        self.changes += 1;
         let r = self.client.receive(&Entry { rev, base: b.base, own: true, ops: b.ops }).map_err(|e| e.to_string())?;
         apply(&mut self.confirmed, &mut self.confirmed_idx, &r.confirmed, &mut ApplyCx::default());
         if self.client.has_pending() {
@@ -219,6 +230,7 @@ impl SimState {
         if r.old {
             return Ok(vec![]);
         }
+        self.changes += 1;
         apply(&mut self.confirmed, &mut self.confirmed_idx, &r.confirmed, &mut ApplyCx::default());
         let flight = keys(&self.client.pending());
         let mut mine = flight.clone();
@@ -275,6 +287,7 @@ impl SimState {
     }
 
     pub fn local_idx_mut(&mut self) -> &mut Idx {
+        self.changes += 1;
         &mut self.local_idx
     }
 
@@ -289,6 +302,7 @@ impl SimState {
     /// state with this state): the writes go into what is edited, so they go out as new changes.
     /// Returns how many writes had nowhere to go.
     pub fn reapply(&mut self, d: Dropped, doc: &mut Drawing) -> usize {
+        self.changes += 1;
         let mut cx = ApplyCx::default();
         apply(doc, &mut self.local_idx, &d.ops, &mut cx);
         cx.dropped

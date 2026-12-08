@@ -400,9 +400,32 @@ fn build_entity(h: Handle, base: Option<&Entity>, t: Option<&str>, changes: &[(&
 // ---------------------------------------------------------------------------------------------
 // Order keys
 
-/// The order keys of the entities and records of a drawing.
+/// The order keys of the entities and records of a drawing. Copied for every bundle taken,
+/// sent and ordered, so a copy must not cost the drawing's size: the keys are a shared table and
+/// the changes made since it was shared, which go into the table (copying it once) only when they
+/// grow past [`FOLD_AT`].
 #[derive(Clone, Debug, Default)]
-pub struct Idx(HashMap<Item, String>);
+pub struct Idx {
+    base: Arc<HashMap<Item, String>>,
+    /// Changed (`Some`) and removed (`None`) keys over `base`.
+    over: HashMap<Item, Option<String>>,
+    len: usize,
+}
+
+/// How many changes an [`Idx`] keeps over its shared table: a copy costs up to this many keys,
+/// and the table is copied once per this many changes (an edit writes a few).
+const FOLD_AT: usize = 4_096;
+
+#[cfg(test)]
+thread_local! {
+    static WHOLE_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread copied a whole table of order keys.
+#[cfg(test)]
+pub(crate) fn whole_copies() -> usize {
+    WHOLE_COPIES.with(std::cell::Cell::get)
+}
 
 /// Calls `f` with every ordered list of the drawing (its meta name and what is in it, in order):
 /// the entity lists, then the tables (blocks are sorted by name, not ordered).
@@ -419,32 +442,70 @@ fn each_list(doc: &Drawing, f: &mut dyn FnMut(String, Vec<Item>)) {
 }
 
 impl Idx {
+    fn from_map(m: HashMap<Item, String>) -> Idx {
+        Idx { len: m.len(), base: Arc::new(m), over: HashMap::new() }
+    }
+
     pub fn get(&self, i: &Item) -> Option<&str> {
-        self.0.get(i).map(String::as_str)
+        match self.over.get(i) {
+            Some(k) => k.as_deref(),
+            None => self.base.get(i).map(String::as_str),
+        }
     }
     pub fn set(&mut self, i: Item, k: String) {
-        self.0.insert(i, k);
+        if self.get(&i).is_none() {
+            self.len += 1;
+        }
+        self.over.insert(i, Some(k));
+        self.fold();
     }
     pub fn remove(&mut self, i: &Item) {
-        self.0.remove(i);
+        if self.get(i).is_none() {
+            return;
+        }
+        self.len -= 1;
+        if self.base.contains_key(i) {
+            self.over.insert(i.clone(), None);
+            self.fold();
+        } else {
+            self.over.remove(i);
+        }
     }
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.len
     }
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.len == 0
+    }
+
+    /// Puts the changes into the table once there are many (copying it when it is shared).
+    fn fold(&mut self) {
+        if self.over.len() <= FOLD_AT {
+            return;
+        }
+        #[cfg(test)]
+        if Arc::strong_count(&self.base) > 1 {
+            WHOLE_COPIES.with(|c| c.set(c.get() + 1));
+        }
+        let base = Arc::make_mut(&mut self.base);
+        for (i, k) in self.over.drain() {
+            match k {
+                Some(k) => base.insert(i, k),
+                None => base.remove(&i),
+            };
+        }
     }
 
     /// Keys for a drawing loaded without them, from its order: the same on every editor that
     /// loads the same file.
     pub fn init(doc: &Drawing) -> Idx {
-        let mut idx = Idx::default();
+        let mut m = HashMap::new();
         each_list(doc, &mut |_, items| {
             for (i, it) in items.into_iter().enumerate() {
-                idx.0.insert(it, frac::initial(i));
+                m.insert(it, frac::initial(i));
             }
         });
-        idx
+        Idx::from_map(m)
     }
 
     /// The keys as a snapshot's meta carries them: for each list, in its order, runs of counted
@@ -492,7 +553,7 @@ impl Idx {
             return None;
         }
         let lists = v.get("o")?.as_object()?;
-        let mut idx = Idx::default();
+        let mut m = HashMap::new();
         let mut ok = true;
         each_list(doc, &mut |name, items| {
             if !ok || items.is_empty() {
@@ -511,10 +572,10 @@ impl Idx {
                 last = Some((k, it));
             }
             for (it, k) in items.into_iter().zip(keys) {
-                idx.0.insert(it, k);
+                m.insert(it, k);
             }
         });
-        ok.then_some(idx)
+        ok.then(|| Idx::from_map(m))
     }
 
     /// Makes the keys of `children` (a list, in its order) fit that order, changing as few as
@@ -530,8 +591,8 @@ impl Idx {
             if free.contains(it) {
                 continue;
             }
-            match self.0.get(it) {
-                Some(k) if last.is_none_or(|l| l < (k.as_str(), it)) => last = Some((k, it)),
+            match self.get(it) {
+                Some(k) if last.is_none_or(|l| l < (k, it)) => last = Some((k, it)),
                 _ => {
                     sorted = false;
                     break;
@@ -544,8 +605,8 @@ impl Idx {
                 keep[i] = !free.contains(it);
             }
         } else {
-            let cand: Vec<usize> = (0..n).filter(|i| !free.contains(&children[*i]) && self.0.contains_key(&children[*i])).collect();
-            let key = |ci: usize| (self.0.get(&children[cand[ci]]).map_or("", String::as_str), &children[cand[ci]]);
+            let cand: Vec<usize> = (0..n).filter(|i| !free.contains(&children[*i]) && self.get(&children[*i]).is_some()).collect();
+            let key = |ci: usize| (self.get(&children[cand[ci]]).unwrap_or(""), &children[cand[ci]]);
             // Longest strictly increasing run of (key, item).
             let mut tails: Vec<usize> = vec![];
             let mut prev = vec![usize::MAX; cand.len()];
@@ -571,7 +632,7 @@ impl Idx {
         let mut fresh: Vec<(usize, String)> = vec![];
         while i < n {
             if keep[i] {
-                low = self.0.get(&children[i]).cloned();
+                low = self.get(&children[i]).map(str::to_string);
                 i += 1;
                 continue;
             }
@@ -581,14 +642,14 @@ impl Idx {
                     j += 1;
                 }
                 // The next kept key must leave room above the last one (equal keys do not).
-                match (j < n, low.as_deref(), self.0.get(children.get(j).unwrap_or(&Item::Head))) {
-                    (true, Some(l), Some(h)) if h.as_str() <= l => {
+                match (j < n, low.as_deref(), self.get(children.get(j).unwrap_or(&Item::Head))) {
+                    (true, Some(l), Some(h)) if h <= l => {
                         keep[j] = false;
                     }
                     _ => break,
                 }
             }
-            let high = if j < n { self.0.get(&children[j]).cloned() } else { None };
+            let high = if j < n { self.get(&children[j]).map(str::to_string) } else { None };
             for (off, k) in frac::spread(low.as_deref(), high.as_deref(), j - i).into_iter().enumerate() {
                 fresh.push((i + off, k));
             }
@@ -596,7 +657,7 @@ impl Idx {
             i = j;
         }
         for (i, k) in fresh {
-            self.0.insert(children[i].clone(), k);
+            self.set(children[i].clone(), k);
         }
     }
 }

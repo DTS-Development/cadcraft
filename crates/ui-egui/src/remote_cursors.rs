@@ -98,11 +98,13 @@ fn pos_of(sel: &[Handle]) -> Value {
 pub struct Remote {
     enabled: bool,
     /// The others (the parent sends the whole list each time).
-    pub list: Vec<RemoteCursor>,
+    pub(crate) list: Vec<RemoteCursor>,
     /// What the parent last heard: `Some(None)` = cleared, `None` = nothing sent yet or to send again.
     last: Option<Option<Value>>,
     /// The selection `last` was made from, as given (unsorted): an unchanged one is not encoded again.
     seen: Option<Option<Vec<Handle>>>,
+    /// Goes up whenever `list` may have changed (the canvas keeps what it worked out from it).
+    version: u64,
 }
 
 impl Remote {
@@ -112,6 +114,7 @@ impl Remote {
     pub fn opened(&mut self, on: bool) {
         self.enabled = on;
         self.list.clear();
+        self.version += 1;
         self.last = None;
         self.seen = None;
     }
@@ -120,10 +123,20 @@ impl Remote {
         self.enabled
     }
 
+    /// The others (the parent sends the whole list each time).
+    pub fn list(&self) -> &[RemoteCursor] {
+        &self.list
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
     /// The list the parent sent; ignored unless the drawing was opened with `cursors`.
     pub fn receive(&mut self, m: &Value) {
         if self.enabled {
             self.list = parse(m);
+            self.version += 1;
         }
     }
 
@@ -160,7 +173,8 @@ impl Remote {
         }
     }
 
-    /// Each person's objects that are in drawing `d` (the ones deleted since are left out).
+    /// Each person's objects that are in drawing `d` (the ones deleted since are left out). The
+    /// canvas does not call this each frame: a deleted object has no primitives to draw.
     pub fn shown<'a>(&'a self, d: &'a Drawing) -> impl Iterator<Item = (&'a RemoteCursor, Vec<Handle>)> + 'a {
         self.list.iter().map(move |c| (c, c.handles.iter().copied().filter(|h| d.entity(*h).is_some()).collect()))
     }

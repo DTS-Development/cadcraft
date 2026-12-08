@@ -100,7 +100,7 @@ mod web {
             // What this frame's edits changed goes out now, not on the next input.
             #[cfg(feature = "ppm-host")]
             if let Some(bridge) = &self.2 {
-                bridge.sync(&mut self.0, ui.ctx());
+                bridge.sync(&mut self.0, ui.ctx(), true);
             }
         }
     }

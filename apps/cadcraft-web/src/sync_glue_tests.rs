@@ -65,6 +65,7 @@ impl Page {
             let r = p.app.host_open("shared.dxf", bytes, lock, HostView { chrome: true, zoom_controls: false });
             p.glue.opened(r.map_or(Opened::Failed, Opened::Doc));
             p.glue.pump(&mut p.app, 0.0);
+            p.glue.send_place(&mut p.app);
         });
     }
 
@@ -73,7 +74,10 @@ impl Page {
     }
 
     fn pump_at(&mut self, now: f64) {
-        self.with(|p| p.glue.pump(&mut p.app, now));
+        self.with(|p| {
+            p.glue.pump(&mut p.app, now);
+            p.glue.send_place(&mut p.app);
+        });
     }
 
     fn pump(&mut self) {
@@ -613,7 +617,7 @@ fn a_drawing_opened_without_cursors_sends_no_place() {
     // A list the page sends anyway is not drawn.
     b.msg(json!({ "type": "cadcraft:collab-cursors", "cursors": [{ "conn": 1, "name": "A", "color": "#ff0000", "role": "edit", "region": "doc", "pos": { "handles": [h[0]] } }] }));
     server.settle(&mut [&mut a, &mut b]);
-    assert!(b.app.remote.list.is_empty());
+    assert!(b.app.remote.list().is_empty());
 }
 
 #[test]
@@ -664,22 +668,22 @@ fn a_list_after_an_open_waits_for_it_and_the_next_open_drops_it() {
     b.msg(json!({ "type": "open", "sync": true, "readOnly": false, "cursors": true }));
     b.msg(list.clone());
     b.pump();
-    assert!(b.app.remote.list.is_empty(), "the open has not happened yet");
+    assert!(b.app.remote.list().is_empty(), "the open has not happened yet");
     b.with(|p| {
         let r = p.app.host_open("shared.dxf", &bytes, Lock::default(), HostView { chrome: true, zoom_controls: false });
         p.glue.opened(r.map_or(Opened::Failed, Opened::Doc));
         p.glue.pump(&mut p.app, 0.0);
     });
-    assert_eq!(b.app.remote.list.len(), 1);
+    assert_eq!(b.app.remote.list().len(), 1);
     b.open_with(&bytes, true, false, true);
-    assert!(b.app.remote.list.is_empty(), "a new open drops the list");
+    assert!(b.app.remote.list().is_empty(), "a new open drops the list");
     // A sync open that fails takes the drawing out of the room: no list, nothing sent.
     b.msg(list);
     b.pump();
     b.msg(json!({ "type": "open", "sync": true, "readOnly": false, "cursors": true }));
     b.glue.opened(Opened::Failed);
     b.pump();
-    assert!(b.app.remote.list.is_empty() && !b.app.remote.enabled());
+    assert!(b.app.remote.list().is_empty() && !b.app.remote.enabled());
     b.glue.outbox.clear();
     b.select(&["1"]);
     b.pump();

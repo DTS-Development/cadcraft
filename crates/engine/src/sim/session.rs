@@ -9,8 +9,9 @@
 //! done command reaches the others. A command still at its first prompt (the drawing as it
 //! started) takes what arrives, and starts from the drawing with it.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use cadcraft_doc::IdLease;
 use serde_json::Value;
@@ -32,6 +33,33 @@ enum Held {
 pub struct SimDoc {
     pub state: SimState,
     held: VecDeque<Held>,
+    /// Whether nothing was unsent, for the drawing (by pointer) and [`SimState::changes`] it was
+    /// worked out for: a quiet frame asks several times, and a read-only drawing with edits not
+    /// sent asks every frame (each answer compares the drawings).
+    quiet: RefCell<Option<(Weak<cadcraft_doc::Drawing>, u64, bool)>>,
+}
+
+impl SimDoc {
+    /// What is kept about `doc`, if it is still about it.
+    fn kept(&self, doc: &Arc<cadcraft_doc::Drawing>) -> Option<bool> {
+        let q = self.quiet.borrow();
+        let (d, n, empty) = q.as_ref()?;
+        (*n == self.state.changes() && std::ptr::eq(d.as_ptr(), Arc::as_ptr(doc))).then_some(*empty)
+    }
+
+    fn keep(&self, doc: &Arc<cadcraft_doc::Drawing>, empty: bool) {
+        *self.quiet.borrow_mut() = Some((Arc::downgrade(doc), self.state.changes(), empty));
+    }
+
+    /// Whether nothing of `doc` is unsent.
+    fn nothing_unsent(&self, doc: &Arc<cadcraft_doc::Drawing>) -> bool {
+        if let Some(empty) = self.kept(doc) {
+            return empty;
+        }
+        let empty = self.state.unsent(doc).is_empty();
+        self.keep(doc, empty);
+        empty
+    }
 }
 
 /// What a drawing started again from a new snapshot keeps: the edits not ordered yet, and the
@@ -102,7 +130,7 @@ impl Session {
             lost = state.reapply(d, Arc::make_mut(&mut st.doc));
             st.revision += 1;
         }
-        st.sim = Some(Box::new(SimDoc { state, held: VecDeque::new() }));
+        st.sim = Some(Box::new(SimDoc { state, held: VecDeque::new(), quiet: RefCell::new(None) }));
         Ok(lost)
     }
 
@@ -157,7 +185,15 @@ impl Session {
         if !sim.held.is_empty() || st.doc.ids.overrun() {
             return None;
         }
-        sim.state.take_outgoing(&st.doc, max_bytes, max_ops)
+        if !sim.state.inflight() && sim.kept(&st.doc) == Some(true) {
+            return None;
+        }
+        let out = sim.state.take_outgoing(&st.doc, max_bytes, max_ops);
+        // Nothing went and nothing is in flight: nothing is unsent.
+        if out.is_none() && !sim.state.inflight() {
+            sim.keep(&st.doc, true);
+        }
+        out
     }
 
     /// The bundle in flight was ordered as `rev`. An error means this editor is out of step and
@@ -271,14 +307,14 @@ impl Session {
     /// Whether this editor has edits the server has not ordered yet (in flight or unsent).
     pub fn sim_unconfirmed(&self) -> bool {
         let Ok(st) = self.state() else { return false };
-        st.sim.as_ref().is_some_and(|sim| sim.state.pending(st.drawing()))
+        st.sim.as_ref().is_some_and(|sim| sim.state.inflight() || !sim.nothing_unsent(st.drawing()))
     }
 
     /// Whether anything is in flight, waiting to go in, or unsent.
     pub fn sim_pending(&self) -> bool {
         let Ok(st) = self.state() else { return false };
         let Some(sim) = st.sim.as_ref() else { return false };
-        sim.state.inflight() || !sim.held.is_empty() || sim.state.pending(st.drawing())
+        sim.state.inflight() || !sim.held.is_empty() || !sim.nothing_unsent(st.drawing())
     }
 
     /// What a saved file is made from: the confirmed drawing, its order keys and its revision.

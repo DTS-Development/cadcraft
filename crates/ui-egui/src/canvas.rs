@@ -21,6 +21,7 @@ mod grips;
 mod list;
 mod pick;
 mod press;
+mod remote;
 mod viewport;
 mod widgets;
 
@@ -134,6 +135,8 @@ pub struct CanvasState {
     hl_origin: Vec2,
     /// Selected infinite lines (clipped and drawn on the CPU each frame).
     hl_infinite: Vec<usize>,
+    /// The others' selections (see [`remote::RemoteHighlight`]).
+    remote_hl: remote::RemoteHighlight,
     /// The selection and hover highlights inside the active MSPACE viewport (see [`VpHighlight`]).
     vp_sel: VpHighlight,
     vp_hover: VpHighlight,
@@ -492,7 +495,9 @@ fn paint_content_highlights(frame: &mut CanvasPaint<'_>, bg: Rgb, sel: &[Handle]
                 }
             }
         }
-    } else if let CanvasState { list: Some(list), list_gen, prim_index, hover, gpu, hl_key, hl_slot, hl_origin, hl_infinite, .. } = &mut app.canvas {
+    } else if let CanvasState { list: Some(list), list_gen, prim_index, hover, gpu, hl_key, hl_slot, hl_origin, hl_infinite, remote_hl, .. } =
+        &mut app.canvas
+    {
         if let Some(h) = *hover
             && !sel.contains(&h)
         {
@@ -521,51 +526,8 @@ fn paint_content_highlights(frame: &mut CanvasPaint<'_>, bg: Rgb, sel: &[Handle]
         }
         // The others' selections (with `cursors`), whatever HIGHLIGHT says. Not drawn inside an
         // active viewport.
-        if let Ok(st) = app.session.state() {
-            let (list, list_gen) = (&*list, *list_gen);
-            paint_remote(painter, &xf, list, |h| prim_index.prims(list_gen, list, h), &app.remote, &st.doc, rect);
-        }
-    }
-}
-
-/// Each other person's selected objects that this layout shows: outlines in the person's colour
-/// and a name tag above the top-left of their extent (tags on one spot stack).
-fn paint_remote(
-    p: &egui::Painter,
-    xf: &Xf,
-    list: &DisplayList,
-    mut prims: impl FnMut(&[Handle]) -> Vec<usize>,
-    remote: &crate::remote_cursors::Remote,
-    d: &cadcraft_doc::Drawing,
-    clip: Rect,
-) {
-    let look = Look { width: 2.0, dashed: false };
-    let mut spots: Vec<(Pos2, usize)> = vec![];
-    for (c, handles) in remote.shown(d) {
-        let ix = prims(&handles);
-        if ix.is_empty() {
-            continue;
-        }
-        draw_highlight(p, xf, list, &ix, crate::remote_cursors::color(c, 255), look);
-        let corner = ix
-            .iter()
-            .filter_map(|&i| list.prims.get(i))
-            .flat_map(|prim| list.points(prim).iter().map(|q| xf.to_screen(*q)))
-            .filter(|q| q.x.is_finite() && q.y.is_finite())
-            .reduce(|a, b| pos2(a.x.min(b.x), a.y.min(b.y)));
-        let Some(at) = corner else { continue };
-        let at = pos2(at.x.round(), at.y.round() - 2.0);
-        let row = match spots.iter_mut().find(|(s, _)| *s == at) {
-            Some((_, n)) => {
-                *n += 1;
-                *n - 1
-            }
-            None => {
-                spots.push((at, 1));
-                0
-            }
-        };
-        crate::remote_cursors::tag(p, clip, at, c, row);
+        let (list, list_gen) = (&*list, *list_gen);
+        remote::paint_remote(painter, &xf, list, list_gen, |h| prim_index.prims(list_gen, list, h), &app.remote, remote_hl, gpu.is_some(), rect);
     }
 }
 
