@@ -371,6 +371,7 @@ fn a_view_only_page_syncs_without_ids() {
     assert!(!v.glue.may_discard());
     let uid = v.app.session.state().unwrap().uid;
     assert!(!v.with(|p| p.app.host_dirty(uid)));
+    assert!(!v.with(|p| p.glue.dirty(&p.app, uid)), "others' edits are not mine to lose");
     // A user save is refused; the saved copy is answered.
     assert_eq!(v.with(|p| p.app.host_bytes(uid, true)).unwrap_err(), "read-only");
     assert!(v.with(|p| p.glue.snapshot(&p.app)).is_ok());
@@ -708,4 +709,54 @@ fn the_saved_copy_reopens_as_the_same_drawing() {
     assert!(c.sent("collab-changed").is_empty());
     assert_eq!(server.log.len() as u64, server.rev);
     assert_eq!(c.shape(), b.shape());
+}
+
+#[test]
+fn a_read_only_drawing_with_my_edits_not_ordered_is_reported_unsaved() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    let uid = a.app.session.state().unwrap().uid;
+    // Offline: my edit reaches no one.
+    server.deaf.push(0);
+    a.color(&h[0], 4).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    // The page stops syncing: read-only, my edit still not ordered.
+    a.msg(json!({ "type": "cadcraft:collab-role", "role": "view" }));
+    a.pump();
+    assert!(a.read_only());
+    assert!(!a.with(|p| p.app.host_dirty(uid)), "the bridge's own rule says clean under read-only");
+    assert!(a.with(|p| p.glue.dirty(&p.app, uid)), "but my edit would be lost on closing");
+}
+
+#[test]
+fn a_failed_reopen_with_my_edits_not_ordered_is_reported_unsaved() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    let uid = a.app.session.state().unwrap().uid;
+    server.deaf.push(0);
+    a.color(&h[0], 4).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    // A sync open that fails after the drawing's edits were taken off for it.
+    a.msg(json!({ "type": "open", "sync": true, "readOnly": false }));
+    a.with(|p| {
+        p.glue.pump(&mut p.app, 0.0);
+        p.glue.before_open(&mut p.app, true);
+        p.glue.opened(Opened::Failed);
+        p.glue.pump(&mut p.app, 0.0);
+    });
+    assert!(a.read_only());
+    assert!(a.with(|p| p.glue.dirty(&p.app, uid)));
+}
+
+#[test]
+fn a_read_only_drawing_whose_edits_were_ordered_is_not_unsaved() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    let uid = a.app.session.state().unwrap().uid;
+    a.color(&h[0], 4).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    a.msg(json!({ "type": "cadcraft:collab-role", "role": "view" }));
+    a.pump();
+    assert!(a.read_only());
+    assert!(!a.with(|p| p.glue.dirty(&p.app, uid)), "the server has them");
 }

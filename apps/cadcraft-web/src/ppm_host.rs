@@ -17,7 +17,9 @@
 //! - `cadcraft:failed` (to the parent): `{ error }` when the app couldn't start or a drawing
 //!   couldn't be opened (the `error` starts with a code such as `unsupported-format:`). A failed
 //!   open leaves the earlier drawing and its options as they were.
-//! - `cadcraft:dirty` (to the parent): `{ dirty }`, never true for a read-only drawing.
+//! - `cadcraft:dirty` (to the parent): `{ dirty }`. A read-only drawing is dirty only while it
+//!   holds edits of mine the server has not ordered (simultaneous editing: waiting for ids,
+//!   stopped, offline, or a failed reopen), so the page warns before they are closed away.
 //! - `cadcraft:request-bytes` (from the parent): `{ id, purpose, snapshot?, local? }`, `purpose`
 //!   `save`, `check` or `preview`: the drawing as it is now, as DXF. `cadcraft:bytes`:
 //!   `{ id, purpose, name, bytes, collab? }`. With `save` the drawing counts as saved. With
@@ -244,9 +246,9 @@ impl Bridge {
     }
 
     /// After each logic callback: tell the parent when unsaved changes appear or go away. A
-    /// read-only drawing is never dirty.
+    /// read-only drawing is dirty only while it holds edits of mine the server has not ordered.
     pub fn report_dirty(&self, app: &CadApp) {
-        let dirty = self.host_doc.get().is_some_and(|uid| app.host_dirty(uid));
+        let dirty = self.host_doc.get().is_some_and(|uid| self.sync.borrow().dirty(app, uid));
         if self.reported.get() != Some(dirty) && self.send(&[("type", "cadcraft:dirty".into()), ("dirty", dirty.into())]) {
             self.reported.set(Some(dirty));
         }

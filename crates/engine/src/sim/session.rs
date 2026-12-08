@@ -268,6 +268,12 @@ impl Session {
         }
     }
 
+    /// Whether this editor has edits the server has not ordered yet (in flight or unsent).
+    pub fn sim_unconfirmed(&self) -> bool {
+        let Ok(st) = self.state() else { return false };
+        st.sim.as_ref().is_some_and(|sim| sim.state.pending(st.drawing()))
+    }
+
     /// Whether anything is in flight, waiting to go in, or unsent.
     pub fn sim_pending(&self) -> bool {
         let Ok(st) = self.state() else { return false };

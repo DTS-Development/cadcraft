@@ -125,6 +125,9 @@ pub struct SyncGlue {
     ops_cap: Option<usize>,
     /// Nothing is sent before this time (ms).
     hold_until: f64,
+    /// A sync open failed after my edits not ordered were taken off the drawing left on screen:
+    /// they reach no one, but it still shows them.
+    stranded: bool,
 }
 
 impl SyncGlue {
@@ -208,6 +211,16 @@ impl SyncGlue {
         Ok((bytes, json!({ "rev": rev, "meta": meta })))
     }
 
+    /// Whether the parent is told the drawing `uid` has unsaved changes: as the bridge says
+    /// (never under read-only), or, read-only too, while it holds edits of mine the server has not
+    /// ordered (so the page warns before they are closed away).
+    pub fn dirty(&self, app: &CadApp, uid: u64) -> bool {
+        if app.host_dirty(uid) {
+            return true;
+        }
+        hostlock::is_read_only() && app.host_has(uid) && (self.stranded || (self.room(app) && app.session.sim_unconfirmed()))
+    }
+
     /// Whether the active drawing is the one in the room.
     fn room(&self, app: &CadApp) -> bool {
         self.doc.is_some_and(|uid| app.session.state().is_ok_and(|d| d.uid == uid))
@@ -267,6 +280,7 @@ impl SyncGlue {
         let reset = self.reset_pending.take();
         let carry = self.carry.take();
         let taken = carry.is_some();
+        let unordered = carry.as_ref().is_some_and(|c| !c.is_empty());
         if reset.is_none() && carry.as_ref().is_some_and(|c| !c.is_empty()) {
             self.note("다른 도면을 열어 서버에 아직 반영되지 않은 편집을 옮기지 못했습니다.".into());
         }
@@ -291,6 +305,7 @@ impl SyncGlue {
                 lock.read_only = true;
                 hostlock::install(Some(lock));
             }
+            self.stranded = unordered;
             return self.note("동시 편집할 도면을 열지 못했습니다. 도면을 다시 여세요.".into());
         };
         self.doc = Some(uid);
