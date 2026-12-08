@@ -13,6 +13,7 @@ mod extents;
 mod format;
 mod gdt;
 mod header;
+mod ids;
 pub mod library;
 mod plotstyle;
 mod plotter;
@@ -36,6 +37,7 @@ pub use extents::{
 pub use format::Format;
 pub use gdt::*;
 pub use header::{HVal, Header};
+pub use ids::{IdLease, LEASE_LIMIT};
 pub use plotstyle::*;
 pub use plotter::*;
 pub use raster::{Raster, Rasters};
@@ -158,6 +160,10 @@ pub struct Drawing {
     pub portable_fonts: bool,
     /// The pixels of the raster images that are loaded (IMAGE). Never written to a file.
     pub rasters: Rasters,
+    /// Simultaneous editing: the numbers the server lent this editor, where new handles, generated
+    /// names and constraint ids come from (off otherwise). Shared by every copy of the drawing and
+    /// ignored when drawings are compared. Never written to a file.
+    pub ids: IdLease,
 }
 
 impl Default for Drawing {
@@ -221,12 +227,27 @@ impl Drawing {
             skipped_records: BTreeMap::new(),
             portable_fonts: false,
             rasters: Rasters::default(),
+            ids: IdLease::default(),
         }
     }
 
     /// Allocate a fresh handle: [`Drawing::next_handle`], with the seed moved past it. Past the
     /// top of the range the drawing goes on growing in the reserved band (#913).
+    ///
+    /// Edited together ([`Drawing::ids`] on), the handle is the next leased number instead (one
+    /// the file's records hold is skipped), and the seed is set just past it: it then marks what
+    /// this editor gave out last, as [`Drawing::new_since`] reads it, even where other editors'
+    /// objects hold higher handles.
     pub fn new_handle(&mut self) -> Handle {
+        while let Some(n) = self.ids.take_or_spare() {
+            let h = Handle(n);
+            // A number made outside the lease may be one an object of this drawing holds.
+            if self.foreign.handles.contains_key(&h) || (n >= LEASE_LIMIT && self.handle_in_use(h)) {
+                continue;
+            }
+            self.handseed = n + 1;
+            return h;
+        }
         let h = self.next_handle();
         self.handseed = h.0.checked_add(1).unwrap_or(HANDLE_LIMIT);
         h
@@ -298,6 +319,28 @@ impl Drawing {
     /// A handle at or above [`HANDLE_LIMIT`] is the file's own and stays as it is: it is not
     /// followed, so a new object is never given the top handle and the file's object is never
     /// replaced (#913). The handles above the limit are the drawing's room to grow.
+    /// Whether `h` was given out by this drawing since its seed was `seed` (an object made since).
+    /// Edited together, other editors' objects may hold any handle: only this editor's leased
+    /// numbers count.
+    pub fn new_since(&self, h: Handle, seed: u64) -> bool {
+        h.0 >= seed && (!self.ids.is_on() || self.ids.is_mine(h.0))
+    }
+
+    /// Whether [`Drawing::new_handle`] may still give out `h` (an object holding it would clash
+    /// with a new one).
+    pub fn may_give_out(&self, h: Handle) -> bool {
+        if self.ids.is_on() { self.ids.holds(h.0) } else { h.0 >= self.handseed }
+    }
+
+    /// Starts sharing `ids` (a lease carried over from the drawing this one replaces). The seed
+    /// is put at the lease's next number, for [`Drawing::new_since`].
+    pub fn attach_ids(&mut self, ids: IdLease) {
+        if let Some(n) = ids.peek() {
+            self.handseed = n;
+        }
+        self.ids = ids;
+    }
+
     pub fn bump_handseed(&mut self, h: Handle) {
         if h.0 >= self.handseed && h.0 < HANDLE_LIMIT {
             self.handseed = h.0 + 1;
@@ -493,8 +536,12 @@ impl Drawing {
         self.model.len() + self.layouts.iter().map(|l| l.entities.len()).sum::<usize>()
     }
 
-    /// Next unused anonymous block name with the given prefix (e.g. `*D`).
+    /// Next unused anonymous block name with the given prefix (e.g. `*D`). Edited together, the
+    /// number is a leased one ([`Drawing::leased_name`]).
     pub fn anonymous_block_name(&self, prefix: &str) -> String {
+        if let Some(n) = self.leased_name(|i| format!("{prefix}{i}"), |n| self.block(n).is_some()) {
+            return n;
+        }
         let mut i = 1usize;
         loop {
             let n = format!("{prefix}{i}");
@@ -503,6 +550,22 @@ impl Drawing {
             }
             i += 1;
         }
+    }
+
+    /// Edited together ([`Drawing::ids`] on): a generated name made by `make` from the next leased
+    /// number that `taken` does not refuse, so two editors making a name at once never make the
+    /// same one. `None` when the drawing is not edited together (count up from 1 as usual).
+    pub fn leased_name(&self, make: impl Fn(u64) -> String, taken: impl Fn(&str) -> bool) -> Option<String> {
+        // Every number skipped is a name that exists; past that many tries the lease is overrun
+        // and the command refused anyway.
+        let mut name = make(self.ids.take_or_spare()?);
+        for _ in 0..10_000 {
+            if !taken(&name) {
+                break;
+            }
+            name = make(self.ids.take_or_spare()?);
+        }
+        Some(name)
     }
 }
 

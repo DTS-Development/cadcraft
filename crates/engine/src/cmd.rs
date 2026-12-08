@@ -26,7 +26,7 @@ pub mod interface;
 mod layer;
 mod layout;
 mod lisp;
-mod merge;
+pub(crate) mod merge;
 mod mleader_content;
 mod mleader_edit;
 mod modify;

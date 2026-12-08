@@ -38,10 +38,16 @@ pub(crate) fn block_renames(d: &Drawing, src: &Drawing, defining: Option<&str>) 
         if upper.starts_with("*MODEL_SPACE") || upper.starts_with("*PAPER_SPACE") {
             continue;
         }
-        let to = if !taken.contains(&upper) {
+        let generated = b.anonymous || name.starts_with('*');
+        let prefix: String = name.chars().take_while(|c| !c.is_ascii_digit()).collect();
+        // Edited together, every generated block brought in takes a leased number: a free name
+        // here may be the one another editor brings in at the same time.
+        let leased = if generated { d.leased_name(|i| format!("{prefix}{i}"), |n| taken.contains(&n.to_ascii_uppercase())) } else { None };
+        let to = if let Some(n) = leased {
+            n
+        } else if !taken.contains(&upper) {
             name.clone()
-        } else if b.anonymous || name.starts_with('*') {
-            let prefix: String = name.chars().take_while(|c| !c.is_ascii_digit()).collect();
+        } else if generated {
             let cursor = next.entry(prefix.to_ascii_uppercase()).or_insert(1);
             match (*cursor..=1_000_000).map(|i| (i, format!("{prefix}{i}"))).find(|(_, n)| !taken.contains(&n.to_ascii_uppercase())) {
                 Some((i, n)) => {

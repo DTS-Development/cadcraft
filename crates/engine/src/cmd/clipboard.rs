@@ -106,10 +106,14 @@ pub(crate) fn paste_block(s: &mut Session, at: Vec2) -> Result<Handle> {
     let d = s.doc_mut()?;
     let renames = defs.map(|x| merge(d, &x)).unwrap_or_default();
     let seed = d.handseed;
-    let name = (0..1_000_000u64)
-        .map(|i| format!("A$C{:08X}", seed.wrapping_add(i) & 0xFFFF_FFFF))
-        .find(|n| d.block(n).is_none())
-        .ok_or_else(|| bad("pasteblock", "no free block name"))?;
+    // Edited together the number is a leased one: the seed is the same on every editor.
+    let name = match d.leased_name(|i| format!("A$C{:08X}", i & 0xFFFF_FFFF), |n| d.block(n).is_some()) {
+        Some(n) => n,
+        None => (0..1_000_000u64)
+            .map(|i| format!("A$C{:08X}", seed.wrapping_add(i) & 0xFFFF_FFFF))
+            .find(|n| d.block(n).is_none())
+            .ok_or_else(|| bad("pasteblock", "no free block name"))?,
+    };
     let mut b = Block::new(&name);
     b.base = base.to3(0.0);
     for e in &ents {

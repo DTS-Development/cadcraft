@@ -20,11 +20,14 @@ pub mod frac;
 mod model;
 mod state;
 #[cfg(test)]
+mod ids_tests;
+#[cfg(test)]
 mod tests;
 
 pub use model::{Idx, apply, diff, personal_var, unchanged};
 pub use state::{Dropped, MAX_BUNDLE_OPS, Outgoing, SimState};
 
+use cadcraft_doc::Drawing;
 use craft_collab_ot::core::Transform;
 use serde_json::{Map, Value};
 
@@ -168,6 +171,22 @@ impl Transform for Reg {
     fn transform(&self, other: &Self, a_first: bool) -> Vec<Self> {
         if self.independent(other) || !a_first { vec![self.clone()] } else { vec![] }
     }
+}
+
+/// The `minFrom` of a lease request: the highest number below 2^32 the drawing already uses as a
+/// handle (objects, the file's records and kept objects, the seed) or a constraint id, so the
+/// server lends numbers above it and a leased one never names something already there.
+pub fn min_from(doc: &Drawing) -> u64 {
+    let f = &doc.foreign;
+    let ents = doc.model.iter().chain(doc.layouts.iter().flat_map(|l| l.entities.iter())).chain(doc.blocks.values().flat_map(|b| b.entities.iter()));
+    let handles = ents
+        .map(|e| e.handle.0)
+        .chain(f.handles.keys().chain(f.targets.keys()).chain(f.entities.keys()).map(|h| h.0))
+        .chain(f.objects.iter().map(|o| o.handle.0))
+        .chain(f.dictionary.iter().map(|(_, h)| h.0))
+        .chain(std::iter::once(doc.handseed.saturating_sub(1)))
+        .chain(doc.constraints.iter().map(|c| u64::from(c.id)));
+    handles.filter(|n| *n < cadcraft_doc::LEASE_LIMIT).max().unwrap_or(0)
 }
 
 /// A bundle that cannot be read.

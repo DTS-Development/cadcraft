@@ -326,6 +326,11 @@ fn all_handles(d: &Drawing) -> HashSet<Handle> {
 /// Such a handle is left out of the maximum too, or the largest handle would hide every ordinary
 /// one behind it and the seed would never be repaired past them.
 fn handseed(d: &mut Drawing, out: &mut Vec<Issue>) {
+    // Edited together, new handles come from the lease and the seed marks this editor's last
+    // one (other editors' objects may hold higher handles).
+    if d.ids.is_on() {
+        return;
+    }
     let Some(max) = each_entity(d).map(|e| e.handle).filter(|h| h.0 < cadcraft_doc::HANDLE_LIMIT).max() else { return };
     if max.0 >= d.handseed {
         out.push(issue(

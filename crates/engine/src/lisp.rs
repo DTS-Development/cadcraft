@@ -491,6 +491,15 @@ impl Session {
             && let Some(st) = self.docs.iter_mut().find(|d| d.uid == run.uid)
             && !Arc::ptr_eq(&doc, &st.doc)
         {
+            // Edited together: a routine that ran out of leased numbers is undone whole (a number
+            // it made outside the lease may be another editor's).
+            if st.doc.ids.take_overrun() {
+                st.doc = doc;
+                st.selection = sel;
+                self.echo(format!("{}: {}", run.label, crate::finite::OVERRUN));
+                self.lisp_last = Some(result);
+                return;
+            }
             st.push_undo(crate::Snapshot { label: run.label.clone(), doc, selection: sel });
             st.revision += 1;
         }

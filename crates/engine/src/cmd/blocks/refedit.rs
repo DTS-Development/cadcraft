@@ -359,7 +359,7 @@ pub(crate) fn after_command(s: &mut Session, before: &Arc<Drawing>, id: &str) ->
     let seed = before.handseed;
     let mut new: Vec<Handle> = Vec::new();
     for store in stores(&st.doc) {
-        new.extend(store.iter().map(|e| e.handle).filter(|h| h.0 >= seed && !ra.owns(*h)));
+        new.extend(store.iter().map(|e| e.handle).filter(|h| before.new_since(*h, seed) && !ra.owns(*h)));
     }
     if !new.is_empty()
         && let Some(r) = Arc::make_mut(&mut st.doc).refedit.as_mut()

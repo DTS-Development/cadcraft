@@ -196,8 +196,18 @@ pub fn next_name(d: &Drawing, kind: ConstraintKind) -> String {
     (1..=MAX_NAME_SUFFIX).find(|i| !taken.contains(i)).map_or_else(|| format!("{prefix}_x"), |i| format!("{prefix}{i}"))
 }
 
-/// Next free constraint id.
+/// Next free constraint id. Edited together ([`Drawing::ids`] on), a leased number that no
+/// constraint has, so two editors adding a constraint at once give them different ids.
 pub fn next_id(d: &Drawing) -> u32 {
+    let free = |id: u32| !d.constraints.iter().any(|c| c.id == id);
+    for _ in 0..=d.constraints.len() {
+        // A number outside the lease (above u32) is past an overrun: the command is refused.
+        match d.ids.take_or_spare().map(u32::try_from) {
+            Some(Ok(id)) if id != 0 && free(id) => return id,
+            Some(Ok(_)) => {}
+            Some(Err(_)) | None => break,
+        }
+    }
     d.constraints.iter().map(|c| c.id).max().map_or(1, |m| m.saturating_add(1))
 }
 

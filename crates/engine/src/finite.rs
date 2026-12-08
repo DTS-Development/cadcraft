@@ -15,16 +15,35 @@ use serde::ser;
 
 use crate::{EngineError, Session};
 
+/// Why a command that ran out of leased numbers was refused (simultaneous editing).
+pub const OVERRUN: &str = "more object numbers are on their way from the server. Nothing was changed; try again in a moment";
+
 impl Session {
     /// After command `cmd` changed the drawing from `before` (the document `uid`, or the active
     /// one): when an object it changed has NaN or infinite numbers, put the drawing and selection
     /// back and return the error to report.
+    ///
+    /// Edited together, the same when the command ran out of leased numbers
+    /// ([`cadcraft_doc::IdLease::take_overrun`]): a number it made outside the lease may be
+    /// another editor's.
     pub(crate) fn refuse_non_finite(&mut self, uid: Option<u64>, before: &Arc<Drawing>, selection: &[Handle], cmd: &str) -> crate::Result<()> {
+        // Inside a LISP routine the routine's end undoes it all (it may have made objects outside
+        // any command), so the overrun is left for it to see.
+        let in_routine = self.lisp_groups_undo();
         let st = match uid {
             Some(uid) => self.docs.iter_mut().find(|d| d.uid == uid),
             None => self.state_mut().ok(),
         };
-        let Some(st) = st.filter(|st| !Arc::ptr_eq(before, &st.doc)) else { return Ok(()) };
+        let Some(st) = st else { return Ok(()) };
+        let overrun = if in_routine { st.doc.ids.overrun() } else { st.doc.ids.take_overrun() };
+        if Arc::ptr_eq(before, &st.doc) {
+            return Ok(());
+        }
+        if overrun {
+            st.doc = before.clone();
+            st.selection = selection.to_vec();
+            return Err(EngineError::BadParams { cmd: cmd.into(), msg: OVERRUN.into() });
+        }
         let Some(h) = first_non_finite(before, &st.doc) else { return Ok(()) };
         st.doc = before.clone();
         st.selection = selection.to_vec();
