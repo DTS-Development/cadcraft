@@ -177,8 +177,8 @@ impl SyncGlue {
 
     /// My selection, when it changed and the drawing was opened with `cursors` (a viewer's too).
     fn send_place(&mut self, app: &mut CadApp) {
-        let sel = if self.room(app) { app.session.state().ok().map(|st| st.selection.clone()) } else { None };
-        if let Some(body) = app.remote.outgoing(sel.as_deref())
+        let sel = if self.room(app) { app.session.state().ok().map(|st| st.selection.as_slice()) } else { None };
+        if let Some(body) = app.remote.outgoing(sel)
             && let Value::Object(mut m) = body
         {
             m.insert("type".into(), "cadcraft:collab-cursor".into());

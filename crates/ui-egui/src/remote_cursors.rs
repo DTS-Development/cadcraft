@@ -101,6 +101,8 @@ pub struct Remote {
     pub list: Vec<RemoteCursor>,
     /// What the parent last heard: `Some(None)` = cleared, `None` = nothing sent yet or to send again.
     last: Option<Option<Value>>,
+    /// The selection `last` was made from, as given (unsorted): an unchanged one is not encoded again.
+    seen: Option<Option<Vec<Handle>>>,
 }
 
 impl Remote {
@@ -111,6 +113,7 @@ impl Remote {
         self.enabled = on;
         self.list.clear();
         self.last = None;
+        self.seen = None;
     }
 
     pub fn enabled(&self) -> bool {
@@ -128,9 +131,10 @@ impl Remote {
     /// from the one last sent. `sel` is `None` when no drawing is in the room. Nothing without
     /// `cursors`.
     pub fn outgoing(&mut self, sel: Option<&[Handle]>) -> Option<Value> {
-        if !self.enabled {
+        if !self.enabled || self.seen.as_ref().map(Option::as_deref) == Some(sel) {
             return None;
         }
+        self.seen = Some(sel.map(<[Handle]>::to_vec));
         let want = sel.map(pos_of);
         if self.last.as_ref() == Some(&want) {
             return None;
@@ -152,6 +156,7 @@ impl Remote {
     pub fn forget_sent(&mut self) {
         if self.enabled {
             self.last = None;
+            self.seen = None;
         }
     }
 
@@ -172,10 +177,11 @@ fn on(c: [u8; 3]) -> Color32 {
     if l > 150.0 { Color32::BLACK } else { Color32::WHITE }
 }
 
-/// The name tag's text: the name, with `+N` when the selection was cut.
-fn label(c: &RemoteCursor, shown: usize) -> String {
+/// The name tag's text: the name, with `+N` when the selection sent was cut (deleted objects are
+/// not counted in).
+fn label(c: &RemoteCursor) -> String {
     let name = if c.name.is_empty() { "?" } else { c.name.as_str() };
-    match c.count.saturating_sub(shown) {
+    match c.count.saturating_sub(c.handles.len()) {
         0 => name.to_string(),
         more => format!("{name} +{more}"),
     }
@@ -183,8 +189,8 @@ fn label(c: &RemoteCursor, shown: usize) -> String {
 
 /// A name tag whose bottom-left corner is at `at`, kept inside `clip`. `row` stacks tags that
 /// share a spot upward.
-pub fn tag(p: &Painter, clip: Rect, at: Pos2, c: &RemoteCursor, shown: usize, row: usize) {
-    let galley = p.layout_no_wrap(label(c, shown), crate::theme::small(), on(c.color));
+pub fn tag(p: &Painter, clip: Rect, at: Pos2, c: &RemoteCursor, row: usize) {
+    let galley = p.layout_no_wrap(label(c), crate::theme::small(), on(c.color));
     let size = galley.size() + vec2(8.0, 4.0);
     let x = at.x.clamp(clip.left(), (clip.right() - size.x).max(clip.left()));
     let y = (at.y - size.y * row as f32).clamp(clip.top() + size.y, clip.bottom().max(clip.top() + size.y));
@@ -230,6 +236,6 @@ mod tests {
         assert_eq!(l.len(), 2);
         assert_eq!((l[0].handles.clone(), l[0].count, l[0].color), (vec![Handle(0x2A)], 3, [255, 0, 0]));
         assert_eq!((l[1].name.as_str(), l[1].color, l[1].view), ("C", FALLBACK, true));
-        assert_eq!(label(&l[0], 1), "A +2");
+        assert_eq!(label(&l[0]), "A +2");
     }
 }

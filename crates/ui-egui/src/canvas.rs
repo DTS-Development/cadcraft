@@ -565,7 +565,7 @@ fn paint_remote(
                 0
             }
         };
-        crate::remote_cursors::tag(p, clip, at, c, handles.len(), row);
+        crate::remote_cursors::tag(p, clip, at, c, row);
     }
 }
 
