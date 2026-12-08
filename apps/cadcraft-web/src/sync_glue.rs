@@ -36,6 +36,7 @@ use std::collections::VecDeque;
 use cadcraft_engine::hostlock;
 use cadcraft_engine::sim::{Carry, MAX_BUNDLE_OPS, decode_ops, encode_ops, min_from};
 use cadcraft_ui_egui::CadApp;
+use cadcraft_ui_egui::tl;
 use serde_json::{Value, json};
 
 /// Numbers asked for per lease; another is asked for when a quarter of it is left.
@@ -441,6 +442,21 @@ impl SyncGlue {
         }
         let reason = m.get("reason").and_then(Value::as_str).unwrap_or("");
         let at = app.session.sim_rev();
+        let invalid = matches!(reason, "invalid" | "limit");
+        if invalid && app.session.sim_inflight_items() <= 1 {
+            // One thing alone cannot be cut smaller and would be refused for ever: it is not sent
+            // again but goes back to the server's state here, and the rest goes on.
+            if let Err(e) = app.session.sim_refuse() {
+                return self.resync(&e);
+            }
+            self.ops_cap = None;
+            let text = if reason == "limit" {
+                tl!("An object was too large to share with the others, so your change to it was undone.")
+            } else {
+                tl!("The server did not accept your change to an object, so it was undone.")
+            };
+            return self.note(text.into());
+        }
         app.session.sim_fail();
         match reason {
             "stale" => {
@@ -457,12 +473,8 @@ impl SyncGlue {
                 self.note("이 도면은 보기만 할 수 있습니다.".into());
             }
             _ => {
-                // The same writes cut the same way would be refused for ever: smaller bundles,
-                // and when one write alone is refused the server's state is taken again.
-                if matches!(reason, "invalid" | "limit") {
-                    if len <= 1 {
-                        return self.resync("a change is refused whatever its size");
-                    }
+                // The same writes cut the same way would be refused for ever: smaller bundles.
+                if invalid {
                     self.ops_cap = Some(len / 2);
                 }
                 self.hold_until = self.now_ms + REFUSED_RETRY_MS;

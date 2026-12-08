@@ -764,3 +764,46 @@ fn a_read_only_drawing_whose_edits_were_ordered_is_not_unsaved() {
     assert!(a.read_only());
     assert!(!a.with(|p| p.glue.dirty(&p.app, uid)), "the server has them");
 }
+
+/// One thing alone the server will not take (over its size limit): it is not sent again, it goes
+/// back to what the server has, and the rest goes on at once. The pages still agree, and undo
+/// still works.
+#[test]
+fn a_thing_refused_alone_goes_back_and_the_rest_is_sent() {
+    let (mut server, mut a, mut b, _) = two();
+    let first = a.handles()[0].clone();
+    let before = a.shape();
+    let had = a.handles();
+    // A new line: one thing, several writes (halving the writes per bundle never helps).
+    a.line(5).unwrap();
+    let made = a.handles().into_iter().find(|h| !had.contains(h)).unwrap();
+    a.pump();
+    let sent = a.sent("collab-changed");
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0]["data"]["ops"].as_array().unwrap().len() > 1);
+    a.glue.outbox.clear();
+    // Edited meanwhile: a colour.
+    a.color(&first, 1).unwrap();
+    a.msg(json!({ "type": "cadcraft:collab-reject", "seq": sent[0]["seq"], "reason": "limit" }));
+    a.pump();
+    assert!(a.sent("collab-resync").is_empty());
+    let next = a.sent("collab-changed");
+    assert_eq!(next.len(), 1, "the colour goes at once");
+    let ops = next[0]["data"]["ops"].to_string();
+    assert!(!ops.to_lowercase().contains(&made.to_lowercase()), "the refused thing is not sent again: {ops}");
+    assert!(!a.glue.notes.is_empty());
+    // The line is gone again (the server never had it).
+    assert!(!a.handles().contains(&made));
+    // Not sent again later either.
+    server.settle(&mut [&mut a, &mut b]);
+    a.pump_at(60_000.0);
+    assert!(a.sent("collab-changed").is_empty());
+    assert_eq!(a.shape(), b.shape());
+    // Undo takes back the colour, then the line step (already gone): the pages still agree.
+    for _ in 0..2 {
+        a.run("undo", json!({})).unwrap();
+        server.settle(&mut [&mut a, &mut b]);
+    }
+    assert_eq!(a.shape(), b.shape());
+    assert_eq!(a.shape(), before);
+}

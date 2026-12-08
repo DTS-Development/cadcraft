@@ -196,6 +196,28 @@ impl SimState {
         self.sent_idx = self.confirmed_idx.clone();
     }
 
+    /// The bundle in flight was refused for good (one thing alone the server will never take):
+    /// it is not sent again. Returns the things it wrote, for [`SimState::revert`].
+    pub fn refuse(&mut self) -> HashSet<Item> {
+        let items = self.client.resend().map(|b| b.ops.into_iter().map(|r| r.item).collect()).unwrap_or_default();
+        self.fail();
+        items
+    }
+
+    /// Takes `items` on `doc` back to what the server has ordered (made ones go, changed ones take
+    /// the confirmed values again), so nothing of them is unsent. Returns the writes that went in.
+    pub fn revert(&mut self, items: &HashSet<Item>, doc: &mut Drawing) -> Vec<Reg> {
+        if items.is_empty() {
+            return vec![];
+        }
+        self.changes += 1;
+        let mut idx = self.confirmed_idx.clone();
+        let mut ops = diff(doc, &self.local_idx, &self.confirmed, &mut idx);
+        ops.retain(|r| items.contains(&r.item));
+        apply(doc, &mut self.local_idx, &ops, &mut ApplyCx::default());
+        ops
+    }
+
     /// The server ordered the bundle in flight as revision `rev`. Returns the writes that went
     /// into `doc` (what the server's order settled differently from what was sent), for the
     /// copies of the drawing the caller keeps (undo steps…).

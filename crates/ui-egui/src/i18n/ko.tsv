@@ -1291,3 +1291,5 @@ menu	Modify	수정
 # ArtCraft feature naming
 	Additional Tools	추가 도구
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	서버에서 개체 번호를 더 받는 중입니다. 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 하세요
+	An object was too large to share with the others, so your change to it was undone.	개체가 너무 커서 동시 편집에 반영하지 못해 그 개체에 한 편집을 되돌렸습니다.
+	The server did not accept your change to an object, so it was undone.	서버가 개체에 한 편집을 받지 않아 되돌렸습니다.

@@ -10,13 +10,13 @@
 //! started) takes what arrives, and starts from the drawing with it.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Weak};
 
 use cadcraft_doc::IdLease;
 use serde_json::Value;
 
-use super::{Dropped, Outgoing, Reg, SimState, min_from};
+use super::{Dropped, Item, Outgoing, Reg, SimState, min_from};
 use crate::{DocState, Result, Session, Snapshot};
 
 /// What arrived from the server, in its order.
@@ -26,6 +26,8 @@ enum Held {
     Ack(u64),
     /// Another editor's bundle.
     Remote { base: u64, rev: u64, ops: Vec<Reg> },
+    /// Things whose bundle the server refused for good: back to what it has ordered.
+    Revert(HashSet<Item>),
 }
 
 /// A drawing edited together: its sync state and what waits to go into it.
@@ -232,6 +234,7 @@ impl Session {
             let r = match h {
                 Held::Ack(rev) => sim.state.ack(rev, &mut doc),
                 Held::Remote { base, rev, ops } => sim.state.receive(base, rev, &ops, &mut doc),
+                Held::Revert(items) => Ok(sim.state.revert(&items, &mut doc)),
             };
             match r {
                 Ok(w) => changed |= !w.is_empty(),
@@ -274,6 +277,25 @@ impl Session {
         {
             sim.state.fail();
         }
+    }
+
+    /// The bundle in flight was refused for good (see [`Session::sim_inflight_items`]): it is not
+    /// sent again, and what it wrote goes back to the server's state on the drawing (once it is
+    /// quiet, like what arrives; undo steps are left as they are). The rest goes on being sent.
+    /// Errors as [`Session::sim_ack`] (what waited before it may not fit).
+    pub fn sim_refuse(&mut self) -> std::result::Result<(), String> {
+        if let Ok(st) = self.state_mut()
+            && let Some(sim) = st.sim.as_mut()
+        {
+            let items = sim.state.refuse();
+            sim.held.push_back(Held::Revert(items));
+        }
+        self.sim_flush().map(|_| ())
+    }
+
+    /// How many things the bundle in flight writes (one alone cannot be cut smaller).
+    pub fn sim_inflight_items(&self) -> usize {
+        self.sim().and_then(|s| s.state.resend()).map_or(0, |o| o.ops.iter().map(|r| &r.item).collect::<HashSet<_>>().len())
     }
 
     pub fn sim_rev(&self) -> u64 {

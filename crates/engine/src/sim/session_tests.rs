@@ -378,3 +378,28 @@ fn a_drawing_kept_as_quiet_still_sends_what_comes_after() {
     n.converged();
     assert_eq!([L1, L2, L3].map(|h| color(&n.s[1], h)), [4, 2, 3].map(|i| format!("{:?}", Color::Index(i))));
 }
+
+/// A bundle refused for good: what it changed goes back to the server's state (while a command
+/// runs, once it ends), nothing of it is sent again, and the editors agree.
+#[test]
+fn a_change_refused_for_good_goes_back_to_the_servers_state() {
+    let mut n = Net::start(2);
+    let first = color(&n.s[0], L1);
+    set(&mut n.s[0], L1, json!({"color": 1}));
+    let o = n.s[0].sim_take_outgoing(usize::MAX, MAX_BUNDLE_OPS).unwrap();
+    assert!(o.ops.iter().all(|r| r.item == o.ops[0].item));
+    assert_eq!(n.s[0].sim_inflight_items(), 1);
+    set(&mut n.s[0], L2, json!({"color": 3}));
+    n.s[0].cmdline("line 0,30 5,30 5,35").unwrap();
+    n.s[0].sim_refuse().unwrap();
+    assert!(!n.s[0].sim_inflight());
+    assert_ne!(color(&n.s[0], L1), first, "waits while LINE runs");
+    n.s[0].cmdline("").unwrap();
+    n.s[0].sim_flush().unwrap();
+    assert_eq!(color(&n.s[0], L1), first);
+    n.settle();
+    n.converged();
+    assert_eq!(color(&n.s[1], L1), first);
+    assert_eq!(color(&n.s[1], L2), format!("{:?}", Color::from_aci(3)));
+    assert!(!n.s[0].sim_pending());
+}
