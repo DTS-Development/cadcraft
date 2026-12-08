@@ -5,12 +5,16 @@
 //! time; the ordering state (the bundle in flight, the log of what was ordered, the revision) is
 //! the shared [`craft_collab_ot::client::SyncClient`], whose buffer stays empty.
 //!
-//! A write of another editor never overwrites a property in flight or unsent here, and a delete
-//! always wins. Writes to different properties can still leave the views apart where they meet
-//! on the drawing (a block deleted while another editor moves an entity out of it): when this
-//! editor's bundle is ordered, the sent view is brought to the confirmed one and the same writes
-//! go into the drawing (except over what is unsent), so every editor ends where the server's
-//! order says.
+//! A write of another editor never overwrites a property in flight or unsent here, and another
+//! editor's delete wins over writes to the object's properties. Not quite where the object's
+//! existence (`$`: moved to another space or block, or made another kind) is mine too: unsent,
+//! the delete is not put over it and the next bundle makes the object again whole; in flight,
+//! the object cannot be made from the few properties sent, and the ordered delete stays. Either
+//! way every editor ends alike. Writes to different properties can still leave the views apart
+//! where they meet on the drawing (a block deleted while another editor moves an entity out of
+//! it): when this editor's bundle is ordered, the sent view is brought to the confirmed one and
+//! the same writes go into the drawing (except over what is unsent), so every editor ends where
+//! the server's order says.
 
 use std::collections::{HashMap, HashSet};
 
