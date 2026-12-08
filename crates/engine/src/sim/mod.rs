@@ -109,6 +109,10 @@ impl Tab {
     }
 }
 
+/// The longest record name read from a bundle: 255 characters (the most any command takes) of
+/// up to 4 bytes each in UTF-8.
+const MAX_NAME_BYTES: usize = 255 * 4;
+
 /// What a write is to.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Item {
@@ -144,7 +148,7 @@ impl Item {
         let rest = s.strip_prefix("r:")?;
         let (t, n) = rest.split_once(':')?;
         // Names are kept in lower case; a name another program wrote in another case is the same.
-        (!n.is_empty() && n.len() <= 512 && n.to_ascii_lowercase() == n).then(|| Some(Item::Rec(Tab::parse(t)?, n.to_string()))).flatten()
+        (!n.is_empty() && n.len() <= MAX_NAME_BYTES && n.to_ascii_lowercase() == n).then(|| Some(Item::Rec(Tab::parse(t)?, n.to_string()))).flatten()
     }
 
     pub fn rec(t: Tab, name: &str) -> Item {

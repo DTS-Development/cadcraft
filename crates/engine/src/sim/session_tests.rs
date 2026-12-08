@@ -430,3 +430,15 @@ fn an_object_numbered_outside_the_lease_is_never_sent() {
     n.converged();
     assert!(!n.s[0].sim_pending());
 }
+
+/// A layout name of 255 Korean letters (765 bytes, within what LAYOUT takes) reaches the others:
+/// the bundle reads back as it was sent.
+#[test]
+fn a_long_name_in_any_script_reads_back() {
+    let mut n = Net::start(1);
+    let name: String = std::iter::repeat_n('가', 255).collect();
+    n.s[0].execute("layout.new", &json!({ "name": name })).unwrap();
+    let o = n.s[0].sim_take_outgoing(usize::MAX, MAX_BUNDLE_OPS).unwrap();
+    let back = decode_ops(&encode_ops(&o.ops)).unwrap();
+    assert_eq!(back, o.ops);
+}
