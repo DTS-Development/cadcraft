@@ -1414,3 +1414,17 @@ menu	View	عرض
 
 # ArtCraft feature naming
 	Additional Tools	أدوات إضافية
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	فُتح رسم آخر، لذا تعذّر نقل تعديلاتك التي لم يستلمها الخادم بعد.
+	The drawing to edit together could not be opened. Open the drawing again.	تعذّر فتح الرسم للتحرير المشترك. افتح الرسم مرة أخرى.
+	The drawing was brought up to date with the server. Your edits were kept.	حُدّث الرسم إلى حالة الخادم. احتُفظ بتعديلاتك.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	حُدّث الرسم إلى حالة الخادم. تعديلاتك التي تعذّر الاحتفاظ بها: {n}.
+	Editing together could not start. Open the drawing again.	تعذّر بدء التحرير المشترك. افتح الرسم مرة أخرى.
+	This drawing is view-only.	هذا الرسم للعرض فقط.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	استنفد هذا الرسم أرقام الكائنات المشتركة، لذا لا يمكن إنشاء كائنات جديدة. افتح الرسم مرة أخرى.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	استنفدت حصتك من أرقام الكائنات الجديدة في هذا الرسم، لذا لا يمكن إنشاء كائنات جديدة. افتح الرسم مرة أخرى.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	لم يمنح الخادم أرقام كائنات جديدة، لذا لا يمكن إنشاء كائنات جديدة. افتح الرسم مرة أخرى.
+	The drawing is out of step with the server and is being brought back in step.	الرسم غير متوافق مع الخادم وتجري إعادة مزامنته.
+	Edits of yours on objects someone else deleted were not kept: {n}.	تعديلاتك على كائنات حذفها شخص آخر ولم يُحتفظ بها: {n}.
+	An object was too large to share with the others, so your change to it was undone.	كان أحد الكائنات أكبر من أن يُشارك، لذا تم التراجع عن تعديلك عليه.
+	The server did not accept your change to an object, so it was undone.	لم يقبل الخادم تعديلك على أحد الكائنات، لذا تم التراجع عنه.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	المزيد من أرقام الكائنات في الطريق من الخادم. لم يتغير شيء؛ أعد المحاولة بعد لحظات

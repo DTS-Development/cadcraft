@@ -1426,3 +1426,17 @@ menu	View	Προβολή
 
 # ArtCraft feature naming
 	Additional Tools	Πρόσθετα εργαλεία
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Άνοιξε άλλο σχέδιο, οπότε οι αλλαγές σας που δεν είχε λάβει ακόμη ο διακομιστής δεν μεταφέρθηκαν.
+	The drawing to edit together could not be opened. Open the drawing again.	Δεν ήταν δυνατό να ανοίξει το σχέδιο για κοινή επεξεργασία. Ανοίξτε ξανά το σχέδιο.
+	The drawing was brought up to date with the server. Your edits were kept.	Το σχέδιο ενημερώθηκε με την κατάσταση του διακομιστή. Οι αλλαγές σας διατηρήθηκαν.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Το σχέδιο ενημερώθηκε με την κατάσταση του διακομιστή. Αλλαγές σας που δεν διατηρήθηκαν: {n}.
+	Editing together could not start. Open the drawing again.	Δεν ήταν δυνατό να ξεκινήσει η κοινή επεξεργασία. Ανοίξτε ξανά το σχέδιο.
+	This drawing is view-only.	Αυτό το σχέδιο είναι μόνο για προβολή.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Το σχέδιο εξάντλησε τους κοινόχρηστους αριθμούς αντικειμένων· δεν μπορούν να δημιουργηθούν νέα αντικείμενα. Ανοίξτε ξανά το σχέδιο.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Εξαντλήσατε το μερίδιό σας σε νέους αριθμούς αντικειμένων σε αυτό το σχέδιο· δεν μπορούν να δημιουργηθούν νέα αντικείμενα. Ανοίξτε ξανά το σχέδιο.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Ο διακομιστής δεν έδωσε νέους αριθμούς αντικειμένων· δεν μπορούν να δημιουργηθούν νέα αντικείμενα. Ανοίξτε ξανά το σχέδιο.
+	The drawing is out of step with the server and is being brought back in step.	Το σχέδιο δεν συμφωνεί με τον διακομιστή και συγχρονίζεται ξανά.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Αλλαγές σας σε αντικείμενα που διέγραψε κάποιος άλλος και δεν διατηρήθηκαν: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Ένα αντικείμενο ήταν πολύ μεγάλο για κοινή χρήση· η αλλαγή σας σε αυτό αναιρέθηκε.
+	The server did not accept your change to an object, so it was undone.	Ο διακομιστής δεν δέχτηκε την αλλαγή σας σε ένα αντικείμενο· αναιρέθηκε.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	έρχονται περισσότεροι αριθμοί αντικειμένων από τον διακομιστή. Δεν άλλαξε τίποτα· δοκιμάστε ξανά σε λίγο

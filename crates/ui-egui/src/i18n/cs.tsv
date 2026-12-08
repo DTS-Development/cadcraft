@@ -1270,3 +1270,17 @@ menu	Modify	Modifikace
 
 # ArtCraft feature naming
 	Additional Tools	Další nástroje
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Byl otevřen jiný výkres, takže vaše úpravy, které server ještě nepřevzal, nebylo možné přenést.
+	The drawing to edit together could not be opened. Open the drawing again.	Výkres pro společné úpravy se nepodařilo otevřít. Otevřete výkres znovu.
+	The drawing was brought up to date with the server. Your edits were kept.	Výkres byl aktualizován podle serveru. Vaše úpravy zůstaly zachovány.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Výkres byl aktualizován podle serveru. Nezachované úpravy: {n}.
+	Editing together could not start. Open the drawing again.	Společné úpravy se nepodařilo spustit. Otevřete výkres znovu.
+	This drawing is view-only.	Tento výkres je jen pro čtení.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Tento výkres vyčerpal sdílená čísla objektů; nelze vytvářet nové objekty. Otevřete výkres znovu.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Vyčerpali jste svůj podíl nových čísel objektů v tomto výkresu; nelze vytvářet nové objekty. Otevřete výkres znovu.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Server nepřidělil nová čísla objektů; nelze vytvářet nové objekty. Otevřete výkres znovu.
+	The drawing is out of step with the server and is being brought back in step.	Výkres se rozešel se serverem a znovu se synchronizuje.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Nezachované úpravy objektů, které smazal někdo jiný: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Objekt byl příliš velký na sdílení; vaše změna byla vrácena.
+	The server did not accept your change to an object, so it was undone.	Server nepřijal vaši změnu objektu; byla vrácena.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	další čísla objektů jsou na cestě ze serveru. Nic se nezměnilo; zkuste to za chvíli znovu

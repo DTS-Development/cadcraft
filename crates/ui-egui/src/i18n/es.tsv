@@ -1305,3 +1305,17 @@
 
 # ArtCraft feature naming
 	Additional Tools	Herramientas adicionales
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Se abrió otro dibujo, por lo que sus cambios que el servidor aún no había recibido no se pudieron trasladar.
+	The drawing to edit together could not be opened. Open the drawing again.	No se pudo abrir el dibujo para editar en conjunto. Vuelva a abrir el dibujo.
+	The drawing was brought up to date with the server. Your edits were kept.	El dibujo se actualizó con el estado del servidor. Sus cambios se conservaron.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	El dibujo se actualizó con el estado del servidor. Cambios suyos que no se pudieron conservar: {n}.
+	Editing together could not start. Open the drawing again.	No se pudo iniciar la edición en conjunto. Vuelva a abrir el dibujo.
+	This drawing is view-only.	Este dibujo es solo de lectura.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Este dibujo agotó sus números de objeto compartidos; no se pueden crear objetos nuevos. Vuelva a abrir el dibujo.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Agotó su parte de números de objeto nuevos en este dibujo; no se pueden crear objetos nuevos. Vuelva a abrir el dibujo.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	El servidor no dio números de objeto nuevos; no se pueden crear objetos nuevos. Vuelva a abrir el dibujo.
+	The drawing is out of step with the server and is being brought back in step.	El dibujo no coincide con el servidor y se está volviendo a sincronizar.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Cambios suyos en objetos que otra persona eliminó que no se conservaron: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Un objeto era demasiado grande para compartirlo; su cambio en él se deshizo.
+	The server did not accept your change to an object, so it was undone.	El servidor no aceptó su cambio en un objeto; se deshizo.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	llegan más números de objeto del servidor. No se cambió nada; vuelva a intentarlo en un momento

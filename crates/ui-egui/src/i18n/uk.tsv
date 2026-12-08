@@ -1653,3 +1653,17 @@
 	Alt prefix and suffix	Префікс і суфікс альтернативних одиниць
 	Alt zero suppression	Приховування нулів альтернативних одиниць
 	Tolerance zero suppression	Приховування нулів допусків
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Відкрито інше креслення, тому ваші зміни, ще не прийняті сервером, не вдалося перенести.
+	The drawing to edit together could not be opened. Open the drawing again.	Не вдалося відкрити креслення для спільного редагування. Відкрийте креслення знову.
+	The drawing was brought up to date with the server. Your edits were kept.	Креслення приведено до стану сервера. Ваші зміни збережено.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Креслення приведено до стану сервера. Не вдалося зберегти ваших змін: {n}.
+	Editing together could not start. Open the drawing again.	Не вдалося розпочати спільне редагування. Відкрийте креслення знову.
+	This drawing is view-only.	Це креслення доступне лише для перегляду.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	У цьому кресленні закінчилися спільні номери об’єктів, нові об’єкти створити не можна. Відкрийте креслення знову.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Ви вичерпали свою частку нових номерів об’єктів у цьому кресленні, нові об’єкти створити не можна. Відкрийте креслення знову.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Сервер не видав нових номерів об’єктів, нові об’єкти створити не можна. Відкрийте креслення знову.
+	The drawing is out of step with the server and is being brought back in step.	Креслення розійшлося із сервером, триває повторна синхронізація.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Не збережено ваших змін в об’єктах, видалених іншим користувачем: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Об’єкт завеликий для спільної роботи, вашу зміну в ньому скасовано.
+	The server did not accept your change to an object, so it was undone.	Сервер не прийняв вашу зміну об’єкта, її скасовано.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	із сервера надходять нові номери об’єктів. Нічого не змінено; спробуйте ще раз за мить

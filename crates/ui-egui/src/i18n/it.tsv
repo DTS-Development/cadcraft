@@ -1429,3 +1429,17 @@ menu	Modify	Edita
 
 # ArtCraft feature naming
 	Additional Tools	Strumenti aggiuntivi
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	È stato aperto un altro disegno, quindi le modifiche non ancora ricevute dal server non sono state trasferite.
+	The drawing to edit together could not be opened. Open the drawing again.	Impossibile aprire il disegno da modificare insieme. Riaprire il disegno.
+	The drawing was brought up to date with the server. Your edits were kept.	Il disegno è stato aggiornato allo stato del server. Le modifiche sono state mantenute.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Il disegno è stato aggiornato allo stato del server. Modifiche non mantenute: {n}.
+	Editing together could not start. Open the drawing again.	Impossibile avviare la modifica condivisa. Riaprire il disegno.
+	This drawing is view-only.	Questo disegno è di sola lettura.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Questo disegno ha esaurito i numeri oggetto condivisi; non è possibile creare nuovi oggetti. Riaprire il disegno.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Hai esaurito la tua quota di nuovi numeri oggetto in questo disegno; non è possibile creare nuovi oggetti. Riaprire il disegno.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Il server non ha fornito nuovi numeri oggetto; non è possibile creare nuovi oggetti. Riaprire il disegno.
+	The drawing is out of step with the server and is being brought back in step.	Il disegno non è allineato con il server ed è in corso il riallineamento.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Modifiche non mantenute su oggetti eliminati da un altro utente: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Un oggetto era troppo grande per essere condiviso; la modifica è stata annullata.
+	The server did not accept your change to an object, so it was undone.	Il server non ha accettato la modifica a un oggetto; è stata annullata.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	altri numeri oggetto stanno arrivando dal server. Non è stato modificato nulla; riprovare tra un momento

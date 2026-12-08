@@ -1062,3 +1062,17 @@
 
 # ArtCraft feature naming
 	Additional Tools	Дополнительные инструменты
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Открыт другой чертёж, поэтому ваши изменения, ещё не принятые сервером, не удалось перенести.
+	The drawing to edit together could not be opened. Open the drawing again.	Не удалось открыть чертёж для совместного редактирования. Откройте чертёж снова.
+	The drawing was brought up to date with the server. Your edits were kept.	Чертёж приведён к состоянию сервера. Ваши изменения сохранены.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Чертёж приведён к состоянию сервера. Не удалось сохранить ваших изменений: {n}.
+	Editing together could not start. Open the drawing again.	Не удалось начать совместное редактирование. Откройте чертёж снова.
+	This drawing is view-only.	Этот чертёж доступен только для просмотра.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	В этом чертеже закончились общие номера объектов, новые объекты создать нельзя. Откройте чертёж снова.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Вы исчерпали свою долю новых номеров объектов в этом чертеже, новые объекты создать нельзя. Откройте чертёж снова.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Сервер не выдал новые номера объектов, новые объекты создать нельзя. Откройте чертёж снова.
+	The drawing is out of step with the server and is being brought back in step.	Чертёж разошёлся с сервером, идёт повторная синхронизация.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Не сохранено ваших изменений в объектах, удалённых другим пользователем: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Объект слишком велик для совместной работы, ваше изменение в нём отменено.
+	The server did not accept your change to an object, so it was undone.	Сервер не принял ваше изменение объекта, оно отменено.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	с сервера поступают новые номера объектов. Ничего не изменено; повторите попытку чуть позже

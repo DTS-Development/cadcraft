@@ -1391,3 +1391,17 @@ menu	View	Nézet
 
 # ArtCraft feature naming
 	Additional Tools	További eszközök
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Másik rajz nyílt meg, ezért a szerver által még át nem vett módosításait nem lehetett átvinni.
+	The drawing to edit together could not be opened. Open the drawing again.	A közös szerkesztésre szánt rajzot nem sikerült megnyitni. Nyissa meg újra a rajzot.
+	The drawing was brought up to date with the server. Your edits were kept.	A rajz a szerver állapotára frissült. A módosításai megmaradtak.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	A rajz a szerver állapotára frissült. Meg nem tartott módosítások: {n}.
+	Editing together could not start. Open the drawing again.	A közös szerkesztést nem sikerült elindítani. Nyissa meg újra a rajzot.
+	This drawing is view-only.	Ez a rajz csak megtekinthető.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Ez a rajz elhasználta a közös objektumszámokat, ezért nem hozható létre új objektum. Nyissa meg újra a rajzot.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Elhasználta a rajzban önre jutó új objektumszámokat, ezért nem hozható létre új objektum. Nyissa meg újra a rajzot.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	A szerver nem adott új objektumszámokat, ezért nem hozható létre új objektum. Nyissa meg újra a rajzot.
+	The drawing is out of step with the server and is being brought back in step.	A rajz eltér a szervertől, az újraegyeztetés folyamatban.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Meg nem tartott módosítások mások által törölt objektumokon: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Egy objektum túl nagy volt a megosztáshoz, ezért a módosítását visszavontuk.
+	The server did not accept your change to an object, so it was undone.	A szerver nem fogadta el egy objektum módosítását, ezért visszavontuk.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	további objektumszámok érkeznek a szervertől. Semmi sem változott; próbálja újra egy pillanat múlva

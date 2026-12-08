@@ -1088,3 +1088,17 @@
 
 # ArtCraft feature naming
 	Additional Tools	Zusätzliche Werkzeuge
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Eine andere Zeichnung wurde geöffnet, daher konnten Ihre noch nicht vom Server übernommenen Änderungen nicht übertragen werden.
+	The drawing to edit together could not be opened. Open the drawing again.	Die Zeichnung für die gemeinsame Bearbeitung konnte nicht geöffnet werden. Öffnen Sie die Zeichnung erneut.
+	The drawing was brought up to date with the server. Your edits were kept.	Die Zeichnung wurde auf den Stand des Servers gebracht. Ihre Änderungen sind erhalten geblieben.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Die Zeichnung wurde auf den Stand des Servers gebracht. Nicht erhaltene eigene Änderungen: {n}.
+	Editing together could not start. Open the drawing again.	Die gemeinsame Bearbeitung konnte nicht starten. Öffnen Sie die Zeichnung erneut.
+	This drawing is view-only.	Diese Zeichnung kann nur angezeigt werden.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Diese Zeichnung hat ihre gemeinsamen Objektnummern aufgebraucht; es können keine neuen Objekte erstellt werden. Öffnen Sie die Zeichnung erneut.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Sie haben Ihren Anteil an neuen Objektnummern in dieser Zeichnung aufgebraucht; es können keine neuen Objekte erstellt werden. Öffnen Sie die Zeichnung erneut.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Der Server hat keine neuen Objektnummern vergeben; es können keine neuen Objekte erstellt werden. Öffnen Sie die Zeichnung erneut.
+	The drawing is out of step with the server and is being brought back in step.	Die Zeichnung weicht vom Server ab und wird wieder abgeglichen.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Nicht erhaltene eigene Änderungen an Objekten, die jemand anderes gelöscht hat: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Ein Objekt war zu groß, um es mit den anderen zu teilen; Ihre Änderung daran wurde zurückgenommen.
+	The server did not accept your change to an object, so it was undone.	Der Server hat Ihre Änderung an einem Objekt nicht angenommen; sie wurde zurückgenommen.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	weitere Objektnummern sind vom Server unterwegs. Es wurde nichts geändert; versuchen Sie es gleich noch einmal

@@ -36,7 +36,7 @@ use std::collections::VecDeque;
 use cadcraft_engine::hostlock;
 use cadcraft_engine::sim::{Carry, MAX_BUNDLE_OPS, decode_ops, encode_ops, min_from};
 use cadcraft_ui_egui::CadApp;
-use cadcraft_ui_egui::tl;
+use cadcraft_ui_egui::{tf, tl};
 use serde_json::{Value, json};
 
 /// Numbers asked for per lease; another is asked for when a quarter of it is left.
@@ -283,7 +283,7 @@ impl SyncGlue {
         let taken = carry.is_some();
         let unordered = carry.as_ref().is_some_and(|c| !c.is_empty());
         if reset.is_none() && carry.as_ref().is_some_and(|c| !c.is_empty()) {
-            self.note("다른 도면을 열어 서버에 아직 반영되지 않은 편집을 옮기지 못했습니다.".into());
+            self.note(tl!("Another drawing was opened, so your edits the server had not taken yet could not be moved to it.").into());
         }
         // Everything but the queues starts afresh; the bundle numbers go on.
         *self = SyncGlue {
@@ -307,7 +307,7 @@ impl SyncGlue {
                 hostlock::install(Some(lock));
             }
             self.stranded = unordered;
-            return self.note("동시 편집할 도면을 열지 못했습니다. 도면을 다시 여세요.".into());
+            return self.note(tl!("The drawing to edit together could not be opened. Open the drawing again.").into());
         };
         self.doc = Some(uid);
         self.host_read_only = read_only;
@@ -376,9 +376,9 @@ impl SyncGlue {
                 self.seen_rev = s.rev;
                 if carried > 0 {
                     self.note(if lost == 0 {
-                        "도면을 서버의 최신 상태로 맞췄습니다. 내 편집은 그대로 남았습니다.".into()
+                        tl!("The drawing was brought up to date with the server. Your edits were kept.").into()
                     } else {
-                        format!("도면을 서버의 최신 상태로 맞췄습니다. 내 편집 {lost}개는 남기지 못했습니다.")
+                        tf!("The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.", n = lost)
                     });
                 }
                 for m in std::mem::take(&mut self.waiting) {
@@ -391,7 +391,7 @@ impl SyncGlue {
             }
             Err(e) => {
                 log::error!("simultaneous editing could not start: {e}");
-                self.note("동시 편집을 시작하지 못했습니다. 도면을 다시 여세요.".into());
+                self.note(tl!("Editing together could not start. Open the drawing again.").into());
                 self.doc = None;
             }
         }
@@ -470,7 +470,7 @@ impl SyncGlue {
             }
             "role" => {
                 self.viewer = true;
-                self.note("이 도면은 보기만 할 수 있습니다.".into());
+                self.note(tl!("This drawing is view-only.").into());
             }
             _ => {
                 // The same writes cut the same way would be refused for ever: smaller bundles.
@@ -538,10 +538,15 @@ impl SyncGlue {
         self.lease_denied = true;
         self.lease_retry_at = None;
         self.note(match code {
-            "view-role" => "이 도면은 보기만 할 수 있습니다.".to_string(),
-            "exhausted" => "이 도면의 공유 번호를 다 써서 새 개체를 만들 수 없습니다. 도면을 다시 여세요.".to_string(),
-            "user-cap" => "이 도면에서 내 몫의 새 번호를 다 써서 새 개체를 만들 수 없습니다. 도면을 다시 여세요.".to_string(),
-            _ => "서버가 새 번호를 주지 않아 새 개체를 만들 수 없습니다. 도면을 다시 여세요.".to_string(),
+            "view-role" => tl!("This drawing is view-only.").to_string(),
+            "exhausted" => {
+                tl!("This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.").to_string()
+            }
+            "user-cap" => {
+                tl!("You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.")
+                    .to_string()
+            }
+            _ => tl!("The server gave no new object numbers, so no new objects can be made. Open the drawing again.").to_string(),
         });
         if let Some(s) = self.start.take() {
             self.enable(app, s, None);
@@ -565,7 +570,7 @@ impl SyncGlue {
         self.resyncing = true;
         let reason: String = why.chars().take(200).collect();
         self.outbox.push(json!({ "type": "cadcraft:collab-resync", "reason": reason }));
-        self.note("도면이 서버와 어긋나 다시 맞추는 중입니다.".into());
+        self.note(tl!("The drawing is out of step with the server and is being brought back in step.").into());
     }
 
     /// Others deleted what I had changed and not had ordered: said once.
@@ -575,7 +580,7 @@ impl SyncGlue {
         }
         let lost = app.session.sim_take_lost();
         if lost > 0 {
-            self.note(format!("다른 사람이 지운 개체 {lost}개에 한 내 편집은 남지 않았습니다."));
+            self.note(tf!("Edits of yours on objects someone else deleted were not kept: {n}.", n = lost));
         }
     }
 

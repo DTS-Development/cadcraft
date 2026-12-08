@@ -1987,3 +1987,17 @@ menu	Dimension	Wymiarowanie
 	Specify control point	Wskaż punkt sterujący
 	Arrow size	Rozmiar grotu
 	Dim scale overall	Ogólna skala wymiarowania
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Otwarto inny rysunek, więc zmian jeszcze nieprzyjętych przez serwer nie można było przenieść.
+	The drawing to edit together could not be opened. Open the drawing again.	Nie można otworzyć rysunku do wspólnej edycji. Otwórz rysunek ponownie.
+	The drawing was brought up to date with the server. Your edits were kept.	Rysunek zaktualizowano do stanu serwera. Twoje zmiany zostały zachowane.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Rysunek zaktualizowano do stanu serwera. Niezachowane zmiany: {n}.
+	Editing together could not start. Open the drawing again.	Nie można rozpocząć wspólnej edycji. Otwórz rysunek ponownie.
+	This drawing is view-only.	Ten rysunek jest tylko do odczytu.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Ten rysunek wyczerpał wspólne numery obiektów; nie można tworzyć nowych obiektów. Otwórz rysunek ponownie.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Wyczerpano Twoją pulę nowych numerów obiektów w tym rysunku; nie można tworzyć nowych obiektów. Otwórz rysunek ponownie.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Serwer nie przydzielił nowych numerów obiektów; nie można tworzyć nowych obiektów. Otwórz rysunek ponownie.
+	The drawing is out of step with the server and is being brought back in step.	Rysunek rozminął się z serwerem i trwa ponowna synchronizacja.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Niezachowane zmiany w obiektach usuniętych przez kogoś innego: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Obiekt był zbyt duży, aby go udostępnić; Twoja zmiana została cofnięta.
+	The server did not accept your change to an object, so it was undone.	Serwer nie przyjął Twojej zmiany obiektu; została cofnięta.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	kolejne numery obiektów są w drodze z serwera. Nic nie zmieniono; spróbuj ponownie za chwilę

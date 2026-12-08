@@ -1522,3 +1522,17 @@ menu	View	视图
 
 # ArtCraft feature naming
 	Additional Tools	其他工具
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	已打开另一张图纸，服务器尚未接收的编辑无法转移过去。
+	The drawing to edit together could not be opened. Open the drawing again.	无法打开要共同编辑的图纸。请重新打开图纸。
+	The drawing was brought up to date with the server. Your edits were kept.	图纸已更新为服务器上的状态。您的编辑已保留。
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	图纸已更新为服务器上的状态。未能保留的编辑：{n}。
+	Editing together could not start. Open the drawing again.	无法开始共同编辑。请重新打开图纸。
+	This drawing is view-only.	此图纸只能查看。
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	此图纸的共享对象编号已用完，无法创建新对象。请重新打开图纸。
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	您在此图纸中的新对象编号份额已用完，无法创建新对象。请重新打开图纸。
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	服务器未分配新的对象编号，无法创建新对象。请重新打开图纸。
+	The drawing is out of step with the server and is being brought back in step.	图纸与服务器不一致，正在重新同步。
+	Edits of yours on objects someone else deleted were not kept: {n}.	在他人已删除的对象上未能保留的编辑：{n}。
+	An object was too large to share with the others, so your change to it was undone.	对象过大，无法与他人共享，您对它的修改已撤销。
+	The server did not accept your change to an object, so it was undone.	服务器未接受您对某个对象的修改，已撤销。
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	服务器正在发送更多对象编号。未作任何更改；请稍后再试

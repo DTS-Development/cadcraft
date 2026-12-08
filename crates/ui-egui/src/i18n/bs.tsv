@@ -1489,3 +1489,17 @@ menu	Modify	Izmijeni
 
 # ArtCraft feature naming
 	Additional Tools	Dodatni alati
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Otvoren je drugi crtež, pa vaše izmjene koje server još nije preuzeo nisu mogle biti prenesene.
+	The drawing to edit together could not be opened. Open the drawing again.	Crtež za zajedničko uređivanje nije moguće otvoriti. Ponovo otvorite crtež.
+	The drawing was brought up to date with the server. Your edits were kept.	Crtež je usklađen sa stanjem na serveru. Vaše izmjene su zadržane.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Crtež je usklađen sa stanjem na serveru. Nezadržane izmjene: {n}.
+	Editing together could not start. Open the drawing again.	Zajedničko uređivanje nije moguće pokrenuti. Ponovo otvorite crtež.
+	This drawing is view-only.	Ovaj crtež je samo za pregled.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Ovaj crtež je potrošio zajedničke brojeve objekata; nije moguće praviti nove objekte. Ponovo otvorite crtež.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Potrošili ste svoj dio novih brojeva objekata u ovom crtežu; nije moguće praviti nove objekte. Ponovo otvorite crtež.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Server nije dao nove brojeve objekata; nije moguće praviti nove objekte. Ponovo otvorite crtež.
+	The drawing is out of step with the server and is being brought back in step.	Crtež nije usklađen sa serverom i ponovo se usklađuje.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Nezadržane izmjene na objektima koje je neko drugi izbrisao: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Objekat je bio prevelik za dijeljenje; vaša izmjena je poništena.
+	The server did not accept your change to an object, so it was undone.	Server nije prihvatio vašu izmjenu objekta; poništena je.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	novi brojevi objekata stižu sa servera. Ništa nije promijenjeno; pokušajte ponovo za trenutak

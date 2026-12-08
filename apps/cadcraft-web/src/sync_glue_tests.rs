@@ -332,7 +332,7 @@ fn a_stop_drops_the_reset_waiting_for_its_reopen() {
     a.open(&bytes, true, false);
     assert!(!a.app.session.sim_on(), "no syncing without the server's state");
     assert!(!a.shape().iter().any(|e| e.contains("Index(4)")));
-    assert!(a.glue.notes.iter().any(|n| n.contains("옮기지 못했습니다")));
+    assert!(a.glue.notes.iter().any(|n| n.contains("could not be moved")));
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn a_lease_below_the_drawing_is_asked_again_then_editing_stops() {
     assert!(a.sent("collab-id-lease").is_empty(), "asked twice again, then no more");
     assert!(a.app.session.sim_on(), "syncing without ids: the others' edits come in");
     assert!(a.read_only() && a.line(3).is_err());
-    assert!(a.glue.notes.iter().any(|n| n.contains("새 개체를 만들 수 없습니다")));
+    assert!(a.glue.notes.iter().any(|n| n.contains("no new objects can be made")));
 }
 
 #[test]
@@ -590,7 +590,7 @@ fn a_failed_reopen_leaves_the_drawing_read_only() {
     a.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": collab["rev"], "reset": true, "meta": collab["meta"] }));
     a.open(b"not a drawing", true, false);
     assert!(a.read_only(), "it no longer reaches the others");
-    assert!(a.glue.notes.iter().any(|n| n.contains("열지 못했습니다")));
+    assert!(a.glue.notes.iter().any(|n| n.contains("could not be opened")));
     server.settle(&mut [&mut a, &mut b]);
 }
 
@@ -806,4 +806,33 @@ fn a_thing_refused_alone_goes_back_and_the_rest_is_sent() {
     }
     assert_eq!(a.shape(), b.shape());
     assert_eq!(a.shape(), before);
+}
+
+/// What the glue tells the person is in the interface language: no Korean written into the code,
+/// and every message (with the engine's refusal for running out of numbers) translated in every
+/// catalog.
+#[test]
+fn every_note_is_translated_in_every_language() {
+    use cadcraft_ui_egui::i18n::{LANGUAGES, tr};
+    let src = include_str!("sync_glue.rs");
+    let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+    assert!(!code.chars().any(|c| ('\u{AC00}'..='\u{D7A3}').contains(&c)), "Korean written into the glue");
+    let mut sources = vec![cadcraft_engine::OVERRUN.to_string()];
+    for marker in ["tl!(", "tf!("] {
+        for rest in code.split(marker).skip(1) {
+            let rest = rest.trim_start();
+            let end = rest[1..].find('"').unwrap() + 2;
+            sources.push(serde_json::from_str(&rest[..end]).unwrap());
+        }
+    }
+    assert!(sources.len() > 10, "{sources:?}");
+    let mut missing = vec![];
+    for l in LANGUAGES.iter().filter(|l| !l.source.is_empty()) {
+        for s in &sources {
+            if tr(l.code, s) == s {
+                missing.push(format!("{}: {s}", l.code));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
 }

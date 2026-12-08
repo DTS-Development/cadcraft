@@ -1557,3 +1557,17 @@ menu	View	ხედი
 	Import and replace	იმპორტი და ჩანაცვლება
 	Keep my aliases	ჩემი ფსევდონიმების შენარჩუნება
 	{n} more warnings; see the command line.	კიდევ {n} გაფრთხილება; იხილეთ ბრძანების სტრიქონი.
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	სხვა ნახაზი გაიხსნა, ამიტომ თქვენი ცვლილებები, რომლებიც სერვერს ჯერ არ მიუღია, ვერ გადავიტანეთ.
+	The drawing to edit together could not be opened. Open the drawing again.	ერთობლივად დასამუშავებელი ნახაზი ვერ გაიხსნა. ხელახლა გახსენით ნახაზი.
+	The drawing was brought up to date with the server. Your edits were kept.	ნახაზი სერვერის მდგომარეობას შეუსაბამდა. თქვენი ცვლილებები შენარჩუნდა.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	ნახაზი სერვერის მდგომარეობას შეუსაბამდა. შეუნარჩუნებელი ცვლილებები: {n}.
+	Editing together could not start. Open the drawing again.	ერთობლივი რედაქტირება ვერ დაიწყო. ხელახლა გახსენით ნახაზი.
+	This drawing is view-only.	ეს ნახაზი მხოლოდ სანახავია.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	ამ ნახაზმა საერთო ობიექტის ნომრები ამოწურა, ახალი ობიექტების შექმნა შეუძლებელია. ხელახლა გახსენით ნახაზი.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	ამ ნახაზში ახალი ობიექტის ნომრების თქვენი წილი ამოიწურა, ახალი ობიექტების შექმნა შეუძლებელია. ხელახლა გახსენით ნახაზი.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	სერვერმა ახალი ობიექტის ნომრები არ გასცა, ახალი ობიექტების შექმნა შეუძლებელია. ხელახლა გახსენით ნახაზი.
+	The drawing is out of step with the server and is being brought back in step.	ნახაზი სერვერს დასცილდა და ხელახლა სინქრონიზდება.
+	Edits of yours on objects someone else deleted were not kept: {n}.	სხვის მიერ წაშლილ ობიექტებზე შეუნარჩუნებელი ცვლილებები: {n}.
+	An object was too large to share with the others, so your change to it was undone.	ობიექტი ზედმეტად დიდი იყო გასაზიარებლად, ამიტომ მასზე თქვენი ცვლილება გაუქმდა.
+	The server did not accept your change to an object, so it was undone.	სერვერმა ობიექტზე თქვენი ცვლილება არ მიიღო, ამიტომ გაუქმდა.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	სერვერიდან მოდის ობიექტის ახალი ნომრები. არაფერი შეცვლილა; ცოტა ხანში სცადეთ ხელახლა

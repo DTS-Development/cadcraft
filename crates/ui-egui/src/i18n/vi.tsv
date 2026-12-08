@@ -1494,3 +1494,17 @@ menu	Modify	Hiệu chỉnh
 
 # ArtCraft feature naming
 	Additional Tools	Công cụ bổ sung
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	Một bản vẽ khác đã được mở nên không thể chuyển các chỉnh sửa máy chủ chưa nhận của bạn sang.
+	The drawing to edit together could not be opened. Open the drawing again.	Không thể mở bản vẽ để cùng chỉnh sửa. Hãy mở lại bản vẽ.
+	The drawing was brought up to date with the server. Your edits were kept.	Bản vẽ đã được cập nhật theo máy chủ. Các chỉnh sửa của bạn vẫn được giữ.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Bản vẽ đã được cập nhật theo máy chủ. Số chỉnh sửa của bạn không giữ được: {n}.
+	Editing together could not start. Open the drawing again.	Không thể bắt đầu cùng chỉnh sửa. Hãy mở lại bản vẽ.
+	This drawing is view-only.	Bản vẽ này chỉ được xem.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Bản vẽ này đã dùng hết số hiệu đối tượng dùng chung nên không thể tạo đối tượng mới. Hãy mở lại bản vẽ.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Bạn đã dùng hết phần số hiệu đối tượng mới của mình trong bản vẽ này nên không thể tạo đối tượng mới. Hãy mở lại bản vẽ.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Máy chủ không cấp số hiệu đối tượng mới nên không thể tạo đối tượng mới. Hãy mở lại bản vẽ.
+	The drawing is out of step with the server and is being brought back in step.	Bản vẽ lệch với máy chủ và đang được đồng bộ lại.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Số chỉnh sửa của bạn trên đối tượng người khác đã xóa không được giữ: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Một đối tượng quá lớn để chia sẻ nên thay đổi của bạn trên nó đã được hoàn tác.
+	The server did not accept your change to an object, so it was undone.	Máy chủ không nhận thay đổi của bạn trên một đối tượng nên nó đã được hoàn tác.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	máy chủ đang gửi thêm số hiệu đối tượng. Không có gì thay đổi; hãy thử lại sau giây lát

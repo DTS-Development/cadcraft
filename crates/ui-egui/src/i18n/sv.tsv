@@ -2219,3 +2219,17 @@ menu	Modify	Ändra
 	Zero suppression	Nollundertryckning
 	{count} differences	{count} skillnader
 	{property}: that value can't be used here.	{property}: det värdet kan inte användas här.
+	Another drawing was opened, so your edits the server had not taken yet could not be moved to it.	En annan ritning öppnades, så dina ändringar som servern ännu inte tagit emot kunde inte flyttas.
+	The drawing to edit together could not be opened. Open the drawing again.	Ritningen för gemensam redigering kunde inte öppnas. Öppna ritningen igen.
+	The drawing was brought up to date with the server. Your edits were kept.	Ritningen har uppdaterats till serverns läge. Dina ändringar behölls.
+	The drawing was brought up to date with the server. Edits of yours that could not be kept: {n}.	Ritningen har uppdaterats till serverns läge. Ändringar som inte kunde behållas: {n}.
+	Editing together could not start. Open the drawing again.	Gemensam redigering kunde inte starta. Öppna ritningen igen.
+	This drawing is view-only.	Ritningen kan bara visas.
+	This drawing has used up its shared object numbers, so no new objects can be made. Open the drawing again.	Ritningen har förbrukat sina delade objektnummer, så inga nya objekt kan skapas. Öppna ritningen igen.
+	You have used up your share of new object numbers in this drawing, so no new objects can be made. Open the drawing again.	Du har förbrukat din andel nya objektnummer i ritningen, så inga nya objekt kan skapas. Öppna ritningen igen.
+	The server gave no new object numbers, so no new objects can be made. Open the drawing again.	Servern gav inga nya objektnummer, så inga nya objekt kan skapas. Öppna ritningen igen.
+	The drawing is out of step with the server and is being brought back in step.	Ritningen är ur synk med servern och synkas om.
+	Edits of yours on objects someone else deleted were not kept: {n}.	Dina ändringar på objekt som någon annan tagit bort behölls inte: {n}.
+	An object was too large to share with the others, so your change to it was undone.	Ett objekt var för stort för att delas, så din ändring av det ångrades.
+	The server did not accept your change to an object, so it was undone.	Servern godtog inte din ändring av ett objekt, så den ångrades.
+	more object numbers are on their way from the server. Nothing was changed; try again in a moment	fler objektnummer är på väg från servern. Inget ändrades; försök igen om en stund
