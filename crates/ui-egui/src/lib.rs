@@ -67,6 +67,7 @@ pub mod palettes;
 pub mod parametric;
 pub mod plotstyles;
 pub mod quick;
+pub mod remote_cursors;
 pub mod save_loss;
 pub mod shortcut_menus;
 pub mod theme;
@@ -320,6 +321,9 @@ pub struct CadApp {
     pub(crate) quickcalc: palettes::quickcalc::State,
     pub cmd: cmdline::CmdLine,
     pub status: Option<(String, f64)>,
+    /// The other people of a drawing edited together: where they are (the parent's
+    /// `collab-cursors`) and my place last sent ([`remote_cursors`]).
+    pub remote: remote_cursors::Remote,
     /// Drawings being read on worker threads ([`opening`]).
     pub opening: opening::Opening,
     pub integrated_titlebar: bool,
@@ -420,6 +424,7 @@ impl CadApp {
             quickcalc: palettes::quickcalc::State::default(),
             cmd: cmdline::CmdLine::default(),
             status: None,
+            remote: remote_cursors::Remote::default(),
             opening: opening::Opening::default(),
             integrated_titlebar: false,
             control_rx: None,

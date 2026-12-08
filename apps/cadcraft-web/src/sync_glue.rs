@@ -1,13 +1,19 @@
 //! Simultaneous editing (the open option `sync`) between the page and the engine, as JSON in and
 //! out so it is tested natively; `ppm_host.rs` only moves the messages through `postMessage`.
 //!
-//! From the page, in the order it sent them (an `open` marker, `{ type: "open", sync, readOnly }`,
+//! From the page, in the order it sent them (an `open` marker, `{ type: "open", sync, readOnly, cursors }`,
 //! stands for each `cadcraft:open` and waits for that open's outcome): `collab-sync-state`
 //! `{ rev, reset, floor?, meta? }`, `collab-apply` `{ changes: [{ rev, baseRev, own?, seq?,
 //! data: { v, ops } }], floor? }`, `collab-ids` `{ from, count, error?, code? }`, `collab-reject`
 //! `{ seq, reason }`, `collab-role` `{ role }`. To the page: `collab-changed` `{ seq, region: "doc",
 //! kind: "ops", data: { v: 1, ops }, baseRev }`, `collab-id-lease` `{ n, minFrom }`,
 //! `collab-resync` `{ reason }`.
+//!
+//! With the open option `cursors` too (only with `sync`): `collab-cursors` `{ cursors: [{ conn,
+//! user, name, color, role, region, pos? }] }` from the page, in the same order, and
+//! `collab-cursor` `{ region: "doc", pos: { handles: [hex…], count } }` to it when my selection
+//! changed (`{ region: null }` once no drawing is in the room). See
+//! [`cadcraft_ui_egui::remote_cursors`]. A drawing opened without `cursors` sends nothing.
 //!
 //! The drawing starts syncing with its first id lease in hand (every object made takes a number
 //! from it), so it is read-only from the open until the lease comes, and the changes the page
@@ -155,18 +161,29 @@ impl SyncGlue {
                 break;
             }
         }
-        if !self.on() {
-            return;
+        if self.on() {
+            // What arrived during a command goes in once it has ended.
+            if self.room(app)
+                && let Err(e) = app.session.sim_flush()
+            {
+                self.resync(&e);
+            }
+            self.lost(app);
+            self.flush(app);
+            self.relock(app);
         }
-        // What arrived during a command goes in once it has ended.
-        if self.room(app)
-            && let Err(e) = app.session.sim_flush()
+        self.send_place(app);
+    }
+
+    /// My selection, when it changed and the drawing was opened with `cursors` (a viewer's too).
+    fn send_place(&mut self, app: &mut CadApp) {
+        let sel = if self.room(app) { app.session.state().ok().map(|st| st.selection.clone()) } else { None };
+        if let Some(body) = app.remote.outgoing(sel.as_deref())
+            && let Value::Object(mut m) = body
         {
-            self.resync(&e);
+            m.insert("type".into(), "cadcraft:collab-cursor".into());
+            self.outbox.push(Value::Object(m));
         }
-        self.lost(app);
-        self.flush(app);
-        self.relock(app);
     }
 
     /// When the next frame is due (ms from `now_ms`) for a wait that ends: edits are sent after
@@ -208,8 +225,15 @@ impl SyncGlue {
             Some("open") => {
                 let Some(o) = self.opened.pop_front() else { return false };
                 let flag = |k: &str| m.get(k).and_then(Value::as_bool) == Some(true);
+                if o != Opened::Superseded {
+                    // The places of the drawing before are dropped; a drawing that leaves the room
+                    // (a failed open) sends none either.
+                    app.remote.opened(flag("sync") && flag("cursors") && matches!(o, Opened::Doc(_)));
+                }
                 self.on_open(app, o, flag("sync"), flag("readOnly"));
             }
+            // In order with the changes and opens: a list sent after an open is for its drawing.
+            Some("cadcraft:collab-cursors") => app.remote.receive(m),
             Some("cadcraft:collab-sync-state") if on => self.on_state(app, m),
             Some("cadcraft:collab-apply") if on => {
                 if self.start.is_some() {

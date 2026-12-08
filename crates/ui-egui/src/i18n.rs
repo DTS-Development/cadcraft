@@ -345,6 +345,25 @@ pub fn t(source: &str) -> &str {
     CURRENT.with(|l| tr(l.get(), source))
 }
 
+/// A command-line history line as shown: the engine's refusal for running out of leased object
+/// numbers (simultaneous editing), which ends the line, in the interface language, after the
+/// command's name. Other lines, and the history itself (copied, automation), stay as the engine
+/// wrote them.
+pub fn history_line(line: &str) -> std::borrow::Cow<'_, str> {
+    let source = cadcraft_engine::OVERRUN;
+    let Some(head) = line.strip_suffix(source) else { return line.into() };
+    let text = t(source);
+    if text == source {
+        return line.into();
+    }
+    // `invalid parameters for `move`: …` (a command) or `label: …` (a LISP routine).
+    let name = head.strip_prefix("invalid parameters for `").and_then(|n| n.strip_suffix("`: ")).or_else(|| head.strip_suffix(": "));
+    match name {
+        Some(name) => format!("{name}: {text}").into(),
+        None => format!("{head}{text}").into(),
+    }
+}
+
 /// Menu headings can differ from command or object labels (e.g. Czech Kótování / Kóta).
 /// Catalogs without a `menu` entry retain their ordinary translation.
 pub fn tr_menu<'a>(language: &str, source: &'a str) -> &'a str {

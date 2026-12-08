@@ -519,6 +519,53 @@ fn paint_content_highlights(frame: &mut CanvasPaint<'_>, bg: Rgb, sel: &[Handle]
                 draw_highlight(painter, &xf, list, &prim_index.prims(*list_gen, list, sel), t.selection, look);
             }
         }
+        // The others' selections (with `cursors`), whatever HIGHLIGHT says. Not drawn inside an
+        // active viewport.
+        if let Ok(st) = app.session.state() {
+            let (list, list_gen) = (&*list, *list_gen);
+            paint_remote(painter, &xf, list, |h| prim_index.prims(list_gen, list, h), &app.remote, &st.doc, rect);
+        }
+    }
+}
+
+/// Each other person's selected objects that this layout shows: outlines in the person's colour
+/// and a name tag above the top-left of their extent (tags on one spot stack).
+fn paint_remote(
+    p: &egui::Painter,
+    xf: &Xf,
+    list: &DisplayList,
+    mut prims: impl FnMut(&[Handle]) -> Vec<usize>,
+    remote: &crate::remote_cursors::Remote,
+    d: &cadcraft_doc::Drawing,
+    clip: Rect,
+) {
+    let look = Look { width: 2.0, dashed: false };
+    let mut spots: Vec<(Pos2, usize)> = vec![];
+    for (c, handles) in remote.shown(d) {
+        let ix = prims(&handles);
+        if ix.is_empty() {
+            continue;
+        }
+        draw_highlight(p, xf, list, &ix, crate::remote_cursors::color(c, 255), look);
+        let corner = ix
+            .iter()
+            .filter_map(|&i| list.prims.get(i))
+            .flat_map(|prim| list.points(prim).iter().map(|q| xf.to_screen(*q)))
+            .filter(|q| q.x.is_finite() && q.y.is_finite())
+            .reduce(|a, b| pos2(a.x.min(b.x), a.y.min(b.y)));
+        let Some(at) = corner else { continue };
+        let at = pos2(at.x.round(), at.y.round() - 2.0);
+        let row = match spots.iter_mut().find(|(s, _)| *s == at) {
+            Some((_, n)) => {
+                *n += 1;
+                *n - 1
+            }
+            None => {
+                spots.push((at, 1));
+                0
+            }
+        };
+        crate::remote_cursors::tag(p, clip, at, c, handles.len(), row);
     }
 }
 

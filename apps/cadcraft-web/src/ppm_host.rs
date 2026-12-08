@@ -3,7 +3,7 @@
 //! the PPM page needs and refuses everything else. Messages are plain objects with a `type`:
 //!
 //! - `cadcraft:ready` (to the parent): `{ version, openOptions }`, the app is listening. The
-//!   `openOptions` (`readOnly`, `chrome`, `zoomControls`, `sync`) are the ones this build
+//!   `openOptions` (`readOnly`, `chrome`, `zoomControls`, `sync`, `cursors`) are the ones this build
 //!   understands.
 //! - `cadcraft:open` (from the parent): `{ name, bytes, policy, readOnly, chrome, zoomControls }`,
 //!   `bytes` an `ArrayBuffer` or `Uint8Array` holding a DXF drawing (DWG is converted to DXF on
@@ -39,6 +39,17 @@
 //!   `cadcraft:fonts-added`: `{ id, installed, failed }`.
 //! - Simultaneous editing (an open with `sync: true`): `cadcraft:collab-*` both ways, handled in
 //!   order with the opens by [`crate::sync_glue`] (see there).
+//! - `cadcraft:collab-cursor` (to the parent, with `sync` and `cursors`): `{ region, pos? }`,
+//!   region `doc` and `pos` `{ handles: [hex…], count }`, the selected objects' handles (sorted,
+//!   cut to stay under 1 KiB) and how many are selected, only when it changed; `region: null`
+//!   once no drawing is in the room. Read-only drawings send it too; a drawing opened without
+//!   `cursors` sends nothing.
+//! - `cadcraft:collab-cursors` (from the parent, with `cursors`): `{ cursors: [{ conn, user, name,
+//!   color, role, region, pos? }] }`, the other connections, replacing the last list, taken in
+//!   order with the opens and the simultaneous-editing messages. Each one's selected objects
+//!   that the shown layout has are outlined in its colour with a name tag (objects deleted since
+//!   are not drawn; nor is anything inside an active viewport). The list is dropped when a
+//!   drawing is opened.
 //!
 //! Only the parent window on the page's own origin is heard or answered. The app never saves or
 //! downloads by itself: the host's lock (`cadcraft_engine::hostlock`) blocks open, save, print
@@ -204,6 +215,9 @@ impl Bridge {
         for m in std::mem::take(&mut glue.outbox) {
             if !self.send_json(&m) {
                 log::error!("couldn't send a simultaneous-editing message");
+                if m["type"] == "cadcraft:collab-cursor" {
+                    app.remote.forget_sent();
+                }
             }
         }
         if let Some(ms) = glue.wake_after(now) {
@@ -348,9 +362,12 @@ impl Bridge {
                     let Some(bytes) = bytes(&data) else { return me.post_failed("bad-open: the message has no bytes") };
                     let view = gate::view_options(boolean(&data, "readOnly"), boolean(&data, "chrome"), boolean(&data, "zoomControls"));
                     let on = boolean(&data, "sync") == Some(true);
+                    let cursors = boolean(&data, "cursors") == Some(true);
                     // In the same queue as the simultaneous-editing messages: what was sent
                     // after this open is for the drawing it opens.
-                    sync.borrow_mut().inbox.push_back(serde_json::json!({ "type": "open", "sync": on, "readOnly": view.read_only }));
+                    sync.borrow_mut()
+                        .inbox
+                        .push_back(serde_json::json!({ "type": "open", "sync": on, "readOnly": view.read_only, "cursors": cursors }));
                     opens.borrow_mut().push(PendingOpen { name, bytes, view, overrides: policy_overrides(&data), sync: on });
                 }
                 Some(kind) if kind.starts_with("cadcraft:collab-") => {

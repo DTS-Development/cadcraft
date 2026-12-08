@@ -4,6 +4,7 @@
 
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::{IoHooks, set_io};
+use cadcraft_engine::doc::Handle;
 use cadcraft_engine::hostlock::{self, Lock};
 use cadcraft_ui_egui::{CadApp, HostView, Services};
 use serde_json::{Value, json};
@@ -51,7 +52,12 @@ impl Page {
 
     /// `cadcraft:open` as the bridge handles it: the marker in the queue, then the open.
     fn open(&mut self, bytes: &[u8], sync: bool, read_only: bool) {
-        self.msg(json!({ "type": "open", "sync": sync, "readOnly": read_only }));
+        self.open_with(bytes, sync, read_only, false);
+    }
+
+    /// [`Page::open`] with the open option `cursors`.
+    fn open_with(&mut self, bytes: &[u8], sync: bool, read_only: bool, cursors: bool) {
+        self.msg(json!({ "type": "open", "sync": sync, "readOnly": read_only, "cursors": cursors }));
         self.with(|p| {
             p.glue.pump(&mut p.app, 0.0);
             p.glue.before_open(&mut p.app, sync);
@@ -107,6 +113,18 @@ impl Page {
         v
     }
 
+    /// The person selects objects (by handle).
+    fn select(&mut self, handles: &[&str]) {
+        let sel = handles.iter().map(|h| Handle::parse_hex(h).unwrap()).collect();
+        self.app.session.set_selection(sel);
+    }
+
+    /// The others' selected objects this drawing has, by connection.
+    fn others(&self) -> Vec<(u64, Vec<String>)> {
+        let d = self.app.session.doc().unwrap();
+        self.app.remote.shown(d).map(|(c, h)| (c.conn, h.iter().map(|h| h.hex()).collect())).collect()
+    }
+
     fn handles(&self) -> Vec<String> {
         self.app.session.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect()
     }
@@ -120,11 +138,13 @@ struct Server {
     log: Vec<Value>,
     /// Pages whose messages are not taken (offline).
     deaf: Vec<usize>,
+    /// Each page's last place (`collab-cursor`), by page.
+    places: Vec<(usize, Value)>,
 }
 
 impl Server {
     fn new() -> Server {
-        Server { rev: 0, next_id: 0, log: Vec::new(), deaf: Vec::new() }
+        Server { rev: 0, next_id: 0, log: Vec::new(), deaf: Vec::new(), places: Vec::new() }
     }
 
     /// Takes every page's messages and delivers the answers until nothing moves.
@@ -163,6 +183,22 @@ impl Server {
             "cadcraft:collab-id-lease" => {
                 let (from_id, n) = self.grant(m);
                 pages[from].msg(json!({ "type": "cadcraft:collab-ids", "from": from_id, "count": n }));
+            }
+            "cadcraft:collab-cursor" => {
+                self.places.retain(|(i, _)| *i != from);
+                if !m["region"].is_null() {
+                    self.places.push((from, m.clone()));
+                }
+                // Each page gets the others' places, named and coloured as the page lists them.
+                for (j, p) in pages.iter_mut().enumerate() {
+                    let cursors: Vec<Value> = self
+                        .places
+                        .iter()
+                        .filter(|(i, _)| *i != j)
+                        .map(|(i, c)| json!({ "conn": i, "user": format!("u{i}"), "name": format!("P{i}"), "color": "#3366ff", "role": "edit", "region": c["region"], "pos": c["pos"] }))
+                        .collect();
+                    p.msg(json!({ "type": "cadcraft:collab-cursors", "cursors": cursors }));
+                }
             }
             other => panic!("unexpected {other}"),
         }
@@ -551,4 +587,125 @@ fn a_failed_reopen_leaves_the_drawing_read_only() {
     assert!(a.read_only(), "it no longer reaches the others");
     assert!(a.glue.notes.iter().any(|n| n.contains("열지 못했습니다")));
     server.settle(&mut [&mut a, &mut b]);
+}
+
+/// Two pages on the room's first copy, opened with `cursors`.
+fn two_with_cursors() -> (Server, Page, Page) {
+    let bytes = base();
+    let mut server = Server::new();
+    let (mut a, mut b) = (Page::new(), Page::new());
+    for p in [&mut a, &mut b] {
+        p.open_with(&bytes, true, false, true);
+        p.state(0);
+    }
+    server.settle(&mut [&mut a, &mut b]);
+    (server, a, b)
+}
+
+#[test]
+fn a_drawing_opened_without_cursors_sends_no_place() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    a.select(&[&h[0]]);
+    a.pump();
+    assert!(a.sent("collab-cursor").is_empty());
+    // A list the page sends anyway is not drawn.
+    b.msg(json!({ "type": "cadcraft:collab-cursors", "cursors": [{ "conn": 1, "name": "A", "color": "#ff0000", "role": "edit", "region": "doc", "pos": { "handles": [h[0]] } }] }));
+    server.settle(&mut [&mut a, &mut b]);
+    assert!(b.app.remote.list.is_empty());
+}
+
+#[test]
+fn each_page_sees_the_others_selection() {
+    let (mut server, mut a, mut b) = two_with_cursors();
+    let h = a.handles();
+    a.select(&[&h[2], &h[0]]);
+    a.pump();
+    let sent = a.sent("collab-cursor");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["region"], "doc");
+    let mut want = vec![h[0].clone(), h[2].clone()];
+    want.sort();
+    assert_eq!(sent[0]["pos"], json!({ "handles": want, "count": 2 }));
+    // Unchanged: nothing more.
+    a.pump();
+    assert_eq!(a.sent("collab-cursor").len(), 1);
+    server.settle(&mut [&mut a, &mut b]);
+    assert_eq!(b.others(), vec![(0, want.clone())]);
+    assert!(a.others().iter().all(|(_, h)| h.is_empty()), "B selected nothing");
+    // An object deleted since is not drawn.
+    b.run("erase", json!({ "handles": [h[0]] })).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    assert_eq!(b.others(), vec![(0, vec![h[2].clone()])]);
+}
+
+#[test]
+fn a_view_only_page_sends_its_place_too() {
+    let bytes = base();
+    let mut v = Page::new();
+    v.open_with(&bytes, true, true, true);
+    v.state(0);
+    v.pump();
+    assert_eq!(v.sent("collab-cursor")[0]["pos"], json!({ "handles": [], "count": 0 }), "its place on joining: nothing selected");
+    v.glue.outbox.clear();
+    let h = v.handles();
+    v.select(&[&h[1]]);
+    v.pump();
+    assert_eq!(v.sent("collab-cursor").len(), 1);
+}
+
+#[test]
+fn a_list_after_an_open_waits_for_it_and_the_next_open_drops_it() {
+    let bytes = base();
+    let mut b = Page::new();
+    let list = json!({ "type": "cadcraft:collab-cursors", "cursors": [{ "conn": 4, "name": "C", "color": "#00aa00", "role": "edit", "region": "doc", "pos": { "handles": ["1"] } }] });
+    // The open's marker, then the list: the list is for the drawing the open opens.
+    b.msg(json!({ "type": "open", "sync": true, "readOnly": false, "cursors": true }));
+    b.msg(list.clone());
+    b.pump();
+    assert!(b.app.remote.list.is_empty(), "the open has not happened yet");
+    b.with(|p| {
+        let r = p.app.host_open("shared.dxf", &bytes, Lock::default(), HostView { chrome: true, zoom_controls: false });
+        p.glue.opened(r.map_or(Opened::Failed, Opened::Doc));
+        p.glue.pump(&mut p.app, 0.0);
+    });
+    assert_eq!(b.app.remote.list.len(), 1);
+    b.open_with(&bytes, true, false, true);
+    assert!(b.app.remote.list.is_empty(), "a new open drops the list");
+    // A sync open that fails takes the drawing out of the room: no list, nothing sent.
+    b.msg(list);
+    b.pump();
+    b.msg(json!({ "type": "open", "sync": true, "readOnly": false, "cursors": true }));
+    b.glue.opened(Opened::Failed);
+    b.pump();
+    assert!(b.app.remote.list.is_empty() && !b.app.remote.enabled());
+    b.glue.outbox.clear();
+    b.select(&["1"]);
+    b.pump();
+    assert!(b.sent("collab-cursor").is_empty());
+}
+
+#[test]
+fn the_saved_copy_reopens_as_the_same_drawing() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    a.color(&h[0], 4).unwrap();
+    a.run("layer.new", json!({ "name": "walls", "color": 3 })).unwrap();
+    b.line(3).unwrap();
+    b.run("erase", json!({ "handles": [h[1]] })).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    let (bytes, collab) = b.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    let (saved, _, _) = b.app.session.sim_snapshot().unwrap();
+    // Read back, nothing differs from the saved drawing as simultaneous editing sees it.
+    let back = cadcraft_io::read(&bytes, "drawing.dxf").unwrap();
+    let st = cadcraft_engine::sim::SimState::new(&back, Some(&collab["meta"]), collab["rev"].as_u64().unwrap(), 0);
+    assert!(st.unsent(&saved).is_empty(), "{:?}", st.unsent(&saved));
+    // A page that joins from it has nothing to send and draws the same.
+    let mut c = Page::new();
+    c.open(&bytes, true, false);
+    c.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": collab["rev"], "reset": false, "meta": collab["meta"] }));
+    server.settle(&mut [&mut a, &mut b, &mut c]);
+    assert!(c.sent("collab-changed").is_empty());
+    assert_eq!(server.log.len() as u64, server.rev);
+    assert_eq!(c.shape(), b.shape());
 }

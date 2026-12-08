@@ -18,7 +18,8 @@ type Props = Map<String, Value>;
 type Changes = Vec<(String, Option<Value>)>;
 
 /// Header variables that are each user's current settings (the layer, colour, text style, snap…
-/// new objects get, the view): never shared, so one user's choice does not change another's.
+/// new objects get, the view), or that each copy works out for itself (the extents, the handle
+/// seed): never shared, so one user's choice does not change another's.
 pub fn personal_var(name: &str) -> bool {
     const EXACT: &[&str] = &[
         "CLAYER",
@@ -66,6 +67,9 @@ pub fn personal_var(name: &str) -> bool {
         "CHAMMODE",
         "LASTSAVEDBY",
         "HANDSEED",
+        // Worked out from the objects when a file is written: a copy read back has its own.
+        "EXTMIN",
+        "EXTMAX",
         "ACADVER",
         "DWGCODEPAGE",
     ];

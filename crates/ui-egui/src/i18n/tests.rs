@@ -753,3 +753,17 @@ fn arabic_tells_stretch_trim_and_point_from_their_neighbours() {
         assert!(tr("ar", prompt).contains(verb), "{prompt}");
     }
 }
+
+#[test]
+fn the_lease_refusal_follows_the_interface_language() {
+    let o = cadcraft_engine::OVERRUN;
+    let command = format!("invalid parameters for `move`: {o}");
+    let routine = format!("(c:spin): {o}");
+    with_language("ko", || {
+        assert_eq!(history_line(&command), "move: 서버에서 개체 번호를 더 받는 중입니다. 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 하세요");
+        assert_eq!(history_line(&routine), "(c:spin): 서버에서 개체 번호를 더 받는 중입니다. 아무것도 바뀌지 않았습니다. 잠시 뒤 다시 하세요");
+        assert_eq!(history_line("unknown command `zz`"), "unknown command `zz`");
+    });
+    // English (and a language without the line) keeps the engine's text.
+    assert_eq!(history_line(&command), command);
+}
