@@ -898,3 +898,30 @@ fn an_editor_again_after_viewing_edits_again() {
     assert!(!c.read_only());
     c.line(3).unwrap();
 }
+
+/// A lease asked for in the Block Editor is above every number of the drawing being synced (the
+/// one the lease goes to), not of the block being edited.
+#[test]
+fn a_lease_asked_for_in_the_block_editor_is_above_the_synced_drawing() {
+    let bytes = base();
+    let mut c = Page::new();
+    c.open(&bytes, true, false);
+    c.state(0);
+    c.pump();
+    let from = c.sent("collab-id-lease")[0]["minFrom"].as_u64().unwrap() + 1;
+    c.glue.outbox.clear();
+    // Few numbers: another lease is asked for at once, refused for now.
+    c.msg(json!({ "type": "cadcraft:collab-ids", "from": from, "count": 100 }));
+    c.pump();
+    assert_eq!(c.sent("collab-id-lease").len(), 1);
+    c.glue.outbox.clear();
+    c.msg(json!({ "type": "cadcraft:collab-ids", "count": 0, "code": "rate" }));
+    c.pump();
+    // A line on a leased number: the block being edited has none of it.
+    c.line(3).unwrap();
+    c.app.session.state_mut().unwrap().open_block_editor("PART", true).unwrap();
+    c.pump_at(60_000.0);
+    let ask = c.sent("collab-id-lease");
+    assert_eq!(ask.len(), 1);
+    assert_eq!(ask[0]["minFrom"].as_u64().unwrap(), c.app.session.sim_min_from());
+}

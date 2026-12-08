@@ -35,7 +35,7 @@
 use std::collections::VecDeque;
 
 use cadcraft_engine::hostlock;
-use cadcraft_engine::sim::{Carry, MAX_BUNDLE_OPS, decode_ops, encode_ops, min_from};
+use cadcraft_engine::sim::{Carry, MAX_BUNDLE_OPS, decode_ops, encode_ops};
 use cadcraft_ui_egui::CadApp;
 use cadcraft_ui_egui::{tf, tl};
 use serde_json::{Value, json};
@@ -516,7 +516,7 @@ impl SyncGlue {
         self.lease_retry_at = None;
         if let Some(s) = self.start.take() {
             // The first: above every number the drawing holds.
-            let low = app.session.doc().map_or(true, |d| from <= min_from(d));
+            let low = from <= app.session.sim_min_from();
             if low {
                 self.start = Some(s);
                 return self.low_grant(app);
@@ -565,7 +565,7 @@ impl SyncGlue {
     }
 
     fn ask_lease(&mut self, app: &CadApp) {
-        let min = app.session.doc().map_or(0, min_from);
+        let min = app.session.sim_min_from();
         let n = LEASE.saturating_add(std::mem::take(&mut self.short)).min(LEASE_MAX);
         self.lease_out = true;
         self.outbox.push(json!({ "type": "cadcraft:collab-id-lease", "n": n, "minFrom": min }));
