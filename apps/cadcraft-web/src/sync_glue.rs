@@ -214,12 +214,14 @@ impl SyncGlue {
 
     /// Whether the parent is told the drawing `uid` has unsaved changes: as the bridge says
     /// (never under read-only), or, read-only too, while it holds edits of mine the server has not
-    /// ordered (so the page warns before they are closed away).
+    /// ordered (so the page warns before they are closed away): on the drawing, or carried over a
+    /// reset while the reopened drawing waits for its first lease.
     pub fn dirty(&self, app: &CadApp, uid: u64) -> bool {
         if app.host_dirty(uid) {
             return true;
         }
-        hostlock::is_read_only() && app.host_has(uid) && (self.stranded || (self.room(app) && app.session.sim_unconfirmed()))
+        let carried = self.room(app) && self.carry.as_ref().is_some_and(|c| !c.is_empty());
+        hostlock::is_read_only() && app.host_has(uid) && (self.stranded || carried || (self.room(app) && app.session.sim_unconfirmed()))
     }
 
     /// Whether the active drawing is the one in the room.

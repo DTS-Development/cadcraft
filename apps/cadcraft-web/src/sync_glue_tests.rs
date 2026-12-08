@@ -836,3 +836,29 @@ fn every_note_is_translated_in_every_language() {
     }
     assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
+
+/// A reset reopens the drawing with my unordered edits and no numbers left from the lease: they
+/// wait for the first lease, read-only, and closing then would lose them.
+#[test]
+fn a_reopened_drawing_waiting_for_its_lease_with_my_edits_is_unsaved() {
+    let bytes = base();
+    let mut a = Page::new();
+    a.open(&bytes, true, false);
+    a.state(0);
+    a.pump();
+    let from = a.sent("collab-id-lease")[0]["minFrom"].as_u64().unwrap() + 1;
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-ids", "from": from, "count": 1 }));
+    a.pump();
+    // The one number goes on a line the server never answers.
+    a.line(3).unwrap();
+    a.pump();
+    a.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": 0, "reset": true }));
+    a.pump();
+    a.open(&bytes, true, false);
+    a.pump();
+    let uid = a.app.session.state().unwrap().uid;
+    assert!(a.read_only());
+    assert!(!a.app.session.sim_on(), "waiting for the first lease");
+    assert!(a.with(|p| p.glue.dirty(&p.app, uid)), "my line would be lost on closing");
+}
