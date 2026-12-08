@@ -23,7 +23,8 @@
 //! A reset (`collab-sync-state` with `reset`) is for the drawing the page opens next (it reopens
 //! the saved copy): what this editor had not had ordered is taken off the drawing being replaced
 //! and put on the new one. `collab-role` `view` (the page stopped syncing) drops a reset still
-//! waiting for its reopen and leaves the drawing read-only, with what it shows kept.
+//! waiting for its reopen and leaves the drawing read-only, with what it shows kept; `edit` makes
+//! it editable again.
 //!
 //! Read-only here is the host lock's: commands that change the drawing are refused. The bridge's
 //! every-frame safety net (go back to the saved drawing) only runs before syncing starts
@@ -102,7 +103,8 @@ pub struct SyncGlue {
     reset_pending: Option<Start>,
     /// My edits not ordered (and my lease), taken off the drawing an open replaced.
     carry: Option<Carry>,
-    /// The page stopped syncing (`collab-role` `view`): read-only until the next open.
+    /// The page stopped syncing (`collab-role` `view`): read-only until the next open or
+    /// `collab-role` `edit`.
     stopped: bool,
     /// The server says this page may only view: nothing is sent, no ids asked for.
     viewer: bool,
@@ -268,6 +270,13 @@ impl SyncGlue {
                 if let Some(s) = self.start.take() {
                     self.enable(app, s, None);
                 }
+            }
+            // An editor again (it comes with every welcome): edits go out again, and a lease is
+            // asked for when few numbers are left (one refused for the view role may come now).
+            Some("cadcraft:collab-role") if on && m.get("role").and_then(Value::as_str) == Some("edit") && (self.stopped || self.viewer) => {
+                self.stopped = false;
+                self.viewer = false;
+                self.lease_denied = false;
             }
             _ => {}
         }

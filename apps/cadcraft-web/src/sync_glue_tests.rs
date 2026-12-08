@@ -862,3 +862,39 @@ fn a_reopened_drawing_waiting_for_its_lease_with_my_edits_is_unsaved() {
     assert!(!a.app.session.sim_on(), "waiting for the first lease");
     assert!(a.with(|p| p.glue.dirty(&p.app, uid)), "my line would be lost on closing");
 }
+
+/// Made a viewer, then an editor again (`collab-role` `edit`): the drawing can be edited again,
+/// with a new lease when none is left.
+#[test]
+fn an_editor_again_after_viewing_edits_again() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    a.msg(json!({ "type": "cadcraft:collab-role", "role": "view" }));
+    a.pump();
+    assert!(a.read_only());
+    a.msg(json!({ "type": "cadcraft:collab-role", "role": "edit" }));
+    server.settle(&mut [&mut a, &mut b]);
+    assert!(!a.read_only());
+    a.color(&h[0], 5).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    assert_eq!(a.shape(), b.shape());
+    assert!(b.shape().iter().any(|e| e.contains("Index(5)")));
+    // Refused ids for the view role, then made an editor: a lease is asked for again.
+    let bytes = base();
+    let mut c = Page::new();
+    c.open(&bytes, true, false);
+    c.state(0);
+    c.pump();
+    c.glue.outbox.clear();
+    c.msg(json!({ "type": "cadcraft:collab-ids", "count": 0, "code": "view-role" }));
+    c.pump();
+    assert!(c.read_only());
+    c.msg(json!({ "type": "cadcraft:collab-role", "role": "edit" }));
+    c.pump();
+    let ask = c.sent("collab-id-lease");
+    assert_eq!(ask.len(), 1, "{ask:?}");
+    c.msg(json!({ "type": "cadcraft:collab-ids", "from": ask[0]["minFrom"].as_u64().unwrap() + 1, "count": 64 }));
+    c.pump();
+    assert!(!c.read_only());
+    c.line(3).unwrap();
+}
