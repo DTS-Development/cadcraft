@@ -24,6 +24,9 @@ struct State {
     overrun: bool,
     /// The next number made outside the lease.
     spare: u64,
+    /// Numbers made outside the lease since the last [`IdLease::take_short`]: how many more a
+    /// refused command needed.
+    short: u64,
 }
 
 /// The lease of one editor; off (`None`) when the drawing is not edited together.
@@ -106,6 +109,7 @@ impl IdLease {
         }
         let mut s = self.state()?;
         s.overrun = true;
+        s.short = s.short.saturating_add(1);
         let n = s.spare;
         s.spare = n.saturating_add(1);
         Some(n)
@@ -115,6 +119,12 @@ impl IdLease {
     /// has to be undone: its number may be another editor's).
     pub fn take_overrun(&self) -> bool {
         self.state().is_some_and(|mut s| std::mem::take(&mut s.overrun))
+    }
+
+    /// How many numbers were made outside the lease since the last call: the lease to ask for
+    /// has to hold at least that many more.
+    pub fn take_short(&self) -> u64 {
+        self.state().map_or(0, |mut s| std::mem::take(&mut s.short))
     }
 
     /// Whether a number was made outside the lease and not yet taken by [`IdLease::take_overrun`].

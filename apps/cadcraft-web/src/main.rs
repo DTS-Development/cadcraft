@@ -23,6 +23,10 @@ mod host;
 mod host;
 #[cfg(any(feature = "ppm-host", test))]
 mod gate;
+#[cfg(any(feature = "ppm-host", test))]
+mod sync_glue;
+#[cfg(test)]
+mod sync_glue_tests;
 
 #[cfg(any(target_arch = "wasm32", test))]
 mod panel_layout;
@@ -54,7 +58,7 @@ mod web {
             self.1.drain(&mut self.0);
             #[cfg(feature = "ppm-host")]
             if let Some(bridge) = &self.2 {
-                bridge.pump(&mut self.0);
+                bridge.pump(&mut self.0, ctx);
             }
             self.0.system_animations = self.3.as_ref().map(|reduced| !reduced.matches());
             self.0.logic(ctx);
@@ -93,6 +97,11 @@ mod web {
                 self.1.take_dropped(ui.ctx());
             }
             self.0.ui(ui);
+            // What this frame's edits changed goes out now, not on the next input.
+            #[cfg(feature = "ppm-host")]
+            if let Some(bridge) = &self.2 {
+                bridge.sync(&mut self.0, ui.ctx());
+            }
         }
     }
 

@@ -3,7 +3,8 @@
 //! the PPM page needs and refuses everything else. Messages are plain objects with a `type`:
 //!
 //! - `cadcraft:ready` (to the parent): `{ version, openOptions }`, the app is listening. The
-//!   `openOptions` (`readOnly`, `chrome`, `zoomControls`) are the ones this build understands.
+//!   `openOptions` (`readOnly`, `chrome`, `zoomControls`, `sync`) are the ones this build
+//!   understands.
 //! - `cadcraft:open` (from the parent): `{ name, bytes, policy, readOnly, chrome, zoomControls }`,
 //!   `bytes` an `ArrayBuffer` or `Uint8Array` holding a DXF drawing (DWG is converted to DXF on
 //!   the server first). The three booleans belong to that drawing; a missing one is today's
@@ -17,10 +18,14 @@
 //!   couldn't be opened (the `error` starts with a code such as `unsupported-format:`). A failed
 //!   open leaves the earlier drawing and its options as they were.
 //! - `cadcraft:dirty` (to the parent): `{ dirty }`, never true for a read-only drawing.
-//! - `cadcraft:request-bytes` (from the parent): `{ id, purpose }`, `purpose` `save`, `check` or
-//!   `preview`: the drawing as it is now, as DXF. `cadcraft:bytes`: `{ id, purpose, name, bytes }`.
-//!   With `save` the drawing counts as saved. `cadcraft:bytes-failed`: `{ id, purpose, reason }`,
-//!   `reason` `not-ready`, `read-only`, `bad-purpose` or an error text.
+//! - `cadcraft:request-bytes` (from the parent): `{ id, purpose, snapshot?, local? }`, `purpose`
+//!   `save`, `check` or `preview`: the drawing as it is now, as DXF. `cadcraft:bytes`:
+//!   `{ id, purpose, name, bytes, collab? }`. With `save` the drawing counts as saved. With
+//!   `snapshot` (simultaneous editing's saved copy) it is the drawing as the server ordered it,
+//!   with `collab: { rev, meta }`, the unsaved-changes state stays and a read-only drawing answers
+//!   too; with `local` it is the drawing as shown and the state stays. `cadcraft:bytes-failed`:
+//!   `{ id, purpose, reason }`, `reason` `not-ready`, `read-only`, `not-sync` (a `snapshot` of a
+//!   drawing not syncing), `bad-purpose` or an error text.
 //! - `cadcraft:opened` (to the parent): `{}`, a drawing was opened and is drawn from the next frame.
 //! - `cadcraft:request-info` (from the parent): `{ id }`, `cadcraft:info`: `{ id, info }`, `info`
 //!   the JSON text of the drawing summary ([`gate::drawing_info`]); `cadcraft:info-failed`:
@@ -32,6 +37,8 @@
 //!   text. These calls ignore the host's menu overrides; only a read-only drawing refuses.
 //! - `cadcraft:add-fonts` (from the parent): `{ id, fonts: [{ family, bytes, format }] }` and
 //!   `cadcraft:fonts-added`: `{ id, installed, failed }`.
+//! - Simultaneous editing (an open with `sync: true`): `cadcraft:collab-*` both ways, handled in
+//!   order with the opens by [`crate::sync_glue`] (see there).
 //!
 //! Only the parent window on the page's own origin is heard or answered. The app never saves or
 //! downloads by itself: the host's lock (`cadcraft_engine::hostlock`) blocks open, save, print
@@ -48,6 +55,7 @@ use wasm_bindgen::JsValue;
 use wasm_bindgen::closure::Closure;
 
 use crate::gate::{self, ViewOptions};
+use crate::sync_glue::{Opened, SyncGlue};
 
 /// A `cadcraft:open` waiting for the next frame.
 struct PendingOpen {
@@ -55,6 +63,17 @@ struct PendingOpen {
     bytes: Vec<u8>,
     view: ViewOptions,
     overrides: Vec<(String, bool)>,
+    /// The drawing takes part in simultaneous editing.
+    sync: bool,
+}
+
+/// What a `request-bytes` asks for: the drawing as shown (a user save with `save`), the copy the
+/// server ordered (`snapshot`), or the drawing as shown with the saved state left (`local`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BytesOf {
+    Shown,
+    Snapshot,
+    Local,
 }
 
 thread_local! {
@@ -68,7 +87,7 @@ pub struct Bridge {
     parent: web_sys::Window,
     origin: String,
     opens: Rc<RefCell<Vec<PendingOpen>>>,
-    byte_requests: Rc<RefCell<Vec<(String, &'static str)>>>,
+    byte_requests: Rc<RefCell<Vec<(String, &'static str, BytesOf)>>>,
     actions: Rc<RefCell<Vec<(String, gate::Action)>>>,
     info_requests: Rc<RefCell<Vec<String>>>,
     /// The `uid` of the drawing the parent opened: the one `request-bytes`, `request-info` and
@@ -78,6 +97,8 @@ pub struct Bridge {
     regen: Rc<Cell<bool>>,
     /// The unsaved-changes state last reported to the parent.
     reported: Rc<Cell<Option<bool>>>,
+    /// Simultaneous editing: its messages, with an `open` marker for each open, in order.
+    sync: Rc<RefCell<SyncGlue>>,
 }
 
 impl Bridge {
@@ -103,6 +124,7 @@ impl Bridge {
             host_doc: Rc::default(),
             regen: Rc::default(),
             reported: Rc::default(),
+            sync: Rc::default(),
         })
     }
 
@@ -121,9 +143,13 @@ impl Bridge {
         self.send(&[("type", "cadcraft:failed".into()), ("error", error.into())]);
     }
 
-    /// Before each frame: open what arrived, answer the byte requests, and take back any edit that
-    /// got past a read-only drawing's command check.
-    pub fn pump(&self, app: &mut CadApp) {
+    /// Before each frame: open what arrived, take in and send simultaneous edits, answer the byte
+    /// requests, and take back any edit that got past a read-only drawing's command check.
+    pub fn pump(&self, app: &mut CadApp, ctx: &egui::Context) {
+        let now = cadcraft_ui_egui::now_ms();
+        let mut glue = self.sync.borrow_mut();
+        // The simultaneous-editing messages sent before the opens (a reset is for the open after it).
+        glue.pump(app, now);
         // Opens that pile up in one frame: the last one replaces the drawing, and the ones it
         // replaced are told so (each open gets exactly one answer, and a big drawing is not
         // parsed only to be thrown away).
@@ -131,16 +157,23 @@ impl Bridge {
         if let Some(last) = opens.pop() {
             for _ in 0..opens.len() {
                 self.post_failed("superseded: a newer open arrived before this one was drawn");
+                glue.opened(Opened::Superseded);
             }
-            self.open(app, last);
+            // What the drawing in the room had not had ordered is taken before it is closed.
+            glue.before_open(app, last.sync);
+            glue.opened(self.open(app, last));
         }
+        drop(glue);
+        self.sync(app, ctx);
         // The host's drawing is the only one: a command that added another (a locked command is
         // refused, but not every path is a command) is closed again, so no lock, tab or byte
         // request can reach a second drawing.
         if let Some(uid) = self.host_doc.get() {
             app.host_only(uid);
         }
-        if hostlock::is_read_only() {
+        // Not once simultaneous editing started: the others' edits and mine not yet ordered
+        // are not saved, and the read-only lock already refuses what would change the drawing.
+        if hostlock::is_read_only() && self.sync.borrow().may_discard() {
             app.session.discard_unsaved_changes();
         }
         if self.regen.take() {
@@ -148,8 +181,8 @@ impl Bridge {
             // The page's own call: the menu switches do not apply.
             let _ = hostlock::as_host(|| app.run("regenall", serde_json::json!({})));
         }
-        for (id, purpose) in std::mem::take(&mut *self.byte_requests.borrow_mut()) {
-            self.answer_bytes(app, id, purpose);
+        for (id, purpose, of) in std::mem::take(&mut *self.byte_requests.borrow_mut()) {
+            self.answer_bytes(app, id, purpose, of);
         }
         for id in std::mem::take(&mut *self.info_requests.borrow_mut()) {
             self.answer_info(app, id);
@@ -159,18 +192,39 @@ impl Bridge {
         }
     }
 
+    /// Simultaneous editing: takes in what came, sends what changed (before a frame and after its
+    /// edits) and wakes the app when a wait ends.
+    pub fn sync(&self, app: &mut CadApp, ctx: &egui::Context) {
+        let now = cadcraft_ui_egui::now_ms();
+        let mut glue = self.sync.borrow_mut();
+        glue.pump(app, now);
+        for text in std::mem::take(&mut glue.notes) {
+            app.set_status(text);
+        }
+        for m in std::mem::take(&mut glue.outbox) {
+            if !self.send_json(&m) {
+                log::error!("couldn't send a simultaneous-editing message");
+            }
+        }
+        if let Some(ms) = glue.wake_after(now) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(ms));
+        }
+    }
+
     /// Open one drawing under the options that came with it: it replaces the drawing before it.
     /// A failed open leaves the earlier drawing, lock and view as they were and tells the parent.
-    fn open(&self, app: &mut CadApp, open: PendingOpen) {
+    fn open(&self, app: &mut CadApp, open: PendingOpen) -> Opened {
         let lock = Lock { read_only: open.view.read_only, overrides: open.overrides.into_iter().collect() };
         let view = HostView { chrome: open.view.chrome, zoom_controls: open.view.zoom_controls };
         match app.host_open(&open.name, &open.bytes, lock, view) {
             Ok(uid) => {
                 self.host_doc.set(Some(uid));
                 self.send(&[("type", "cadcraft:opened".into())]);
+                Opened::Doc(uid)
             }
             Err(error) => {
                 self.post_failed(&error);
+                Opened::Failed
             }
         }
     }
@@ -226,18 +280,21 @@ impl Bridge {
         hostlock::as_host(|| app.run(command, params)).map(|_| ()).map_err(|e| gate::action_reason(&e))
     }
 
-    fn answer_bytes(&self, app: &mut CadApp, id: String, purpose: &'static str) {
-        let sent = match self.drawing_bytes(app, purpose) {
-            Ok((name, bytes)) => {
+    fn answer_bytes(&self, app: &mut CadApp, id: String, purpose: &'static str, of: BytesOf) {
+        let sent = match self.drawing_bytes(app, purpose, of) {
+            Ok((name, bytes, collab)) => {
                 let buffer = js_sys::Uint8Array::from(bytes.as_slice()).buffer();
-                message(&[
+                let mut fields = vec![
                     ("type", "cadcraft:bytes".into()),
                     ("id", id.as_str().into()),
                     ("purpose", purpose.into()),
                     ("name", name.as_str().into()),
                     ("bytes", buffer.clone().into()),
-                ])
-                .is_some_and(|m| self.parent.post_message_with_transfer(&m, &self.origin, &js_sys::Array::of1(&buffer)).is_ok())
+                ];
+                if let Some(collab) = collab.and_then(|c| to_js(&c)) {
+                    fields.push(("collab", collab));
+                }
+                message(&fields).is_some_and(|m| self.parent.post_message_with_transfer(&m, &self.origin, &js_sys::Array::of1(&buffer)).is_ok())
             }
             Err(reason) => self.send(&[
                 ("type", "cadcraft:bytes-failed".into()),
@@ -252,18 +309,24 @@ impl Bridge {
     }
 
     /// The parent's drawing as DXF and the name it goes under. `save` also counts the drawing as
-    /// saved (the host stores what it is handed); `check` and `preview` change nothing. The bytes
-    /// go out as written: no base64 round trip through the command's JSON reply.
-    fn drawing_bytes(&self, app: &mut CadApp, purpose: &str) -> Result<(String, Vec<u8>), String> {
+    /// saved (the host stores what it is handed); `check` and `preview` change nothing, nor do
+    /// `snapshot` and `local` (see [`BytesOf`]). The bytes go out as written: no base64 round trip
+    /// through the command's JSON reply.
+    fn drawing_bytes(&self, app: &mut CadApp, purpose: &str, of: BytesOf) -> Result<(String, Vec<u8>, Option<serde_json::Value>), String> {
         let uid = self.host_uid(app).ok_or("not-ready")?;
-        let (title, bytes) = app.host_bytes(uid, purpose == "save")?;
-        Ok((gate::dxf_name(&title), bytes))
+        if of == BytesOf::Snapshot {
+            let (bytes, collab) = self.sync.borrow().snapshot(app)?;
+            let title = app.session.state().map(|s| s.title.clone()).unwrap_or_default();
+            return Ok((gate::dxf_name(&title), bytes, Some(collab)));
+        }
+        let (title, bytes) = app.host_bytes(uid, purpose == "save" && of == BytesOf::Shown)?;
+        Ok((gate::dxf_name(&title), bytes, None))
     }
 
     /// Hear the parent. Only its own origin and window count.
     pub fn listen(&self, ctx: egui::Context) {
         let (parent, origin) = (self.parent.clone(), self.origin.clone());
-        let (opens, byte_requests, regen) = (self.opens.clone(), self.byte_requests.clone(), self.regen.clone());
+        let (opens, byte_requests, regen, sync) = (self.opens.clone(), self.byte_requests.clone(), self.regen.clone(), self.sync.clone());
         let (actions, info_requests) = (self.actions.clone(), self.info_requests.clone());
         let me = self.clone();
         let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
@@ -284,13 +347,28 @@ impl Bridge {
                     }
                     let Some(bytes) = bytes(&data) else { return me.post_failed("bad-open: the message has no bytes") };
                     let view = gate::view_options(boolean(&data, "readOnly"), boolean(&data, "chrome"), boolean(&data, "zoomControls"));
-                    opens.borrow_mut().push(PendingOpen { name, bytes, view, overrides: policy_overrides(&data) });
+                    let on = boolean(&data, "sync") == Some(true);
+                    // In the same queue as the simultaneous-editing messages: what was sent
+                    // after this open is for the drawing it opens.
+                    sync.borrow_mut().inbox.push_back(serde_json::json!({ "type": "open", "sync": on, "readOnly": view.read_only }));
+                    opens.borrow_mut().push(PendingOpen { name, bytes, view, overrides: policy_overrides(&data), sync: on });
+                }
+                Some(kind) if kind.starts_with("cadcraft:collab-") => {
+                    let Some(m) = to_json(&data) else { return log::warn!("a {kind} message could not be read") };
+                    sync.borrow_mut().inbox.push_back(m);
                 }
                 Some("cadcraft:request-bytes") => {
                     let Some(id) = string(&data, "id").and_then(|id| gate::request_id(&id)) else { return };
                     let raw = string(&data, "purpose").unwrap_or_default();
+                    let of = if boolean(&data, "snapshot") == Some(true) {
+                        BytesOf::Snapshot
+                    } else if boolean(&data, "local") == Some(true) {
+                        BytesOf::Local
+                    } else {
+                        BytesOf::Shown
+                    };
                     match gate::bytes_purpose(&raw) {
-                        Some(purpose) => byte_requests.borrow_mut().push((id, purpose)),
+                        Some(purpose) => byte_requests.borrow_mut().push((id, purpose, of)),
                         None => {
                             let fields = [
                                 ("type", "cadcraft:bytes-failed".into()),
@@ -353,6 +431,22 @@ impl Bridge {
     fn send(&self, fields: &[(&str, JsValue)]) -> bool {
         message(fields).is_some_and(|m| self.parent.post_message(&m, &self.origin).is_ok())
     }
+
+    /// Post a message made as JSON.
+    fn send_json(&self, m: &serde_json::Value) -> bool {
+        to_js(m).is_some_and(|m| self.parent.post_message(&m, &self.origin).is_ok())
+    }
+}
+
+/// A JSON value as a plain JS object.
+fn to_js(v: &serde_json::Value) -> Option<JsValue> {
+    js_sys::JSON::parse(&v.to_string()).ok()
+}
+
+/// A message as JSON (the simultaneous-editing messages are plain data).
+fn to_json(data: &JsValue) -> Option<serde_json::Value> {
+    let text = js_sys::JSON::stringify(data).ok()?.as_string()?;
+    serde_json::from_str(&text).ok()
 }
 
 /// The engine's delivery hook: the PPM build never hands files out by itself (save is locked and

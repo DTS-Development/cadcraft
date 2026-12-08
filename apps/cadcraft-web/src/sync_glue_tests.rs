@@ -1,0 +1,554 @@
+//! The PPM page's simultaneous-editing messages, in the orders the page sends them: pages that
+//! open one drawing, a server that orders what they send and hands out ids.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use cadcraft_engine::Session;
+use cadcraft_engine::cmd::file::{IoHooks, set_io};
+use cadcraft_engine::hostlock::{self, Lock};
+use cadcraft_ui_egui::{CadApp, HostView, Services};
+use serde_json::{Value, json};
+
+use crate::sync_glue::{Opened, SyncGlue};
+
+fn io() {
+    set_io(IoHooks {
+        read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+        write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
+        plot: None,
+    });
+}
+
+/// Three lines, as the saved copy a room starts from.
+fn base() -> Vec<u8> {
+    io();
+    let mut s = Session::new();
+    for y in [0, 10, 20] {
+        s.execute("line", &json!({ "points": [[0, y], [10, y]] })).unwrap();
+    }
+    cadcraft_io::write(s.doc().unwrap(), "base.dxf").unwrap()
+}
+
+/// A page framing the editor: the bridge's part (opens, the lock) and the glue.
+struct Page {
+    app: CadApp,
+    glue: SyncGlue,
+    /// This page's host lock while another page runs (the lock is per thread).
+    lock: Option<Lock>,
+}
+
+impl Page {
+    fn new() -> Page {
+        io();
+        Page { app: CadApp::new(Session::empty(), Services::default()), glue: SyncGlue::default(), lock: Some(Lock::default()) }
+    }
+
+    fn with<R>(&mut self, f: impl FnOnce(&mut Page) -> R) -> R {
+        hostlock::install(self.lock.take());
+        let r = f(self);
+        self.lock = hostlock::install(None);
+        r
+    }
+
+    /// `cadcraft:open` as the bridge handles it: the marker in the queue, then the open.
+    fn open(&mut self, bytes: &[u8], sync: bool, read_only: bool) {
+        self.msg(json!({ "type": "open", "sync": sync, "readOnly": read_only }));
+        self.with(|p| {
+            p.glue.pump(&mut p.app, 0.0);
+            p.glue.before_open(&mut p.app, sync);
+            let lock = Lock { read_only, ..Lock::default() };
+            let r = p.app.host_open("shared.dxf", bytes, lock, HostView { chrome: true, zoom_controls: false });
+            p.glue.opened(r.map_or(Opened::Failed, Opened::Doc));
+            p.glue.pump(&mut p.app, 0.0);
+        });
+    }
+
+    fn msg(&mut self, m: Value) {
+        self.glue.inbox.push_back(m);
+    }
+
+    fn pump_at(&mut self, now: f64) {
+        self.with(|p| p.glue.pump(&mut p.app, now));
+    }
+
+    fn pump(&mut self) {
+        self.pump_at(0.0);
+    }
+
+    fn state(&mut self, rev: u64) {
+        self.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": rev, "reset": false }));
+    }
+
+    /// A command as the person runs it (the host's lock applies).
+    fn run(&mut self, id: &str, p: Value) -> Result<Value, String> {
+        self.with(|page| page.app.run(id, p))
+    }
+
+    fn color(&mut self, handle: &str, color: u32) -> Result<Value, String> {
+        self.run("properties.set", json!({ "handles": [handle], "color": color }))
+    }
+
+    fn line(&mut self, y: i32) -> Result<Value, String> {
+        self.run("line", json!({ "points": [[50, y], [60, y]] }))
+    }
+
+    fn sent(&self, kind: &str) -> Vec<Value> {
+        self.glue.outbox.iter().filter(|m| m["type"] == format!("cadcraft:{kind}")).cloned().collect()
+    }
+
+    fn read_only(&mut self) -> bool {
+        self.with(|_| hostlock::is_read_only())
+    }
+
+    /// The drawing's entities, to compare pages.
+    fn shape(&self) -> Vec<String> {
+        let d = self.app.session.doc().unwrap();
+        let mut v: Vec<String> = d.model.iter().map(|e| format!("{:?} {:?} {:?}", e.handle, e.common.color, e.kind)).collect();
+        v.sort();
+        v
+    }
+
+    fn handles(&self) -> Vec<String> {
+        self.app.session.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect()
+    }
+}
+
+/// Orders what pages send and hands out ids, as the room server does.
+struct Server {
+    rev: u64,
+    next_id: u64,
+    /// Every ordered change, for pages that join late.
+    log: Vec<Value>,
+    /// Pages whose messages are not taken (offline).
+    deaf: Vec<usize>,
+}
+
+impl Server {
+    fn new() -> Server {
+        Server { rev: 0, next_id: 0, log: Vec::new(), deaf: Vec::new() }
+    }
+
+    /// Takes every page's messages and delivers the answers until nothing moves.
+    fn settle(&mut self, pages: &mut [&mut Page]) {
+        loop {
+            let mut moved = false;
+            for i in 0..pages.len() {
+                pages[i].pump();
+                let out = std::mem::take(&mut pages[i].glue.outbox);
+                if self.deaf.contains(&i) {
+                    continue;
+                }
+                for m in out {
+                    moved = true;
+                    self.take(i, &m, pages);
+                }
+            }
+            if !moved {
+                return;
+            }
+        }
+    }
+
+    fn take(&mut self, from: usize, m: &Value, pages: &mut [&mut Page]) {
+        match m["type"].as_str().unwrap() {
+            "cadcraft:collab-changed" => {
+                self.rev += 1;
+                let change = json!({ "rev": self.rev, "baseRev": m["baseRev"], "seq": m["seq"], "data": m["data"] });
+                self.log.push(change.clone());
+                for (j, p) in pages.iter_mut().enumerate() {
+                    let mut c = change.clone();
+                    c["own"] = json!(j == from);
+                    p.msg(json!({ "type": "cadcraft:collab-apply", "changes": [c] }));
+                }
+            }
+            "cadcraft:collab-id-lease" => {
+                let (from_id, n) = self.grant(m);
+                pages[from].msg(json!({ "type": "cadcraft:collab-ids", "from": from_id, "count": n }));
+            }
+            other => panic!("unexpected {other}"),
+        }
+    }
+
+    fn grant(&mut self, ask: &Value) -> (u64, u64) {
+        let from = self.next_id.max(ask["minFrom"].as_u64().unwrap() + 1);
+        let n = ask["n"].as_u64().unwrap();
+        self.next_id = from + n;
+        (from, n)
+    }
+
+    /// The changes after `rev`, as the page forwards them to a page that joins late.
+    fn since(&self, rev: u64) -> Value {
+        let changes: Vec<Value> = self.log.iter().filter(|c| c["rev"].as_u64().unwrap() > rev).cloned().collect();
+        json!({ "type": "cadcraft:collab-apply", "changes": changes })
+    }
+}
+
+/// Two pages on the room's first copy, both with their leases.
+fn two() -> (Server, Page, Page, Vec<u8>) {
+    let bytes = base();
+    let mut server = Server::new();
+    let (mut a, mut b) = (Page::new(), Page::new());
+    for p in [&mut a, &mut b] {
+        p.open(&bytes, true, false);
+        p.state(0);
+    }
+    server.settle(&mut [&mut a, &mut b]);
+    (server, a, b, bytes)
+}
+
+/// A reset as the page sends it after a long absence: the state, the reopened saved copy, the
+/// changes after it.
+fn rejoin(p: &mut Page, bytes: &[u8], collab: &Value) {
+    p.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": collab["rev"], "reset": true, "meta": collab["meta"] }));
+    p.open(bytes, true, false);
+}
+
+#[test]
+fn two_pages_edit_together() {
+    let (mut server, mut a, mut b, _) = two();
+    assert!(!a.read_only() && !b.read_only());
+    let first = a.handles()[0].clone();
+    a.color(&first, 1).unwrap();
+    b.line(5).unwrap();
+    b.line(6).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    assert_eq!(a.shape(), b.shape());
+    // Each one's lines took numbers from its own lease: no two are the same.
+    let mut h = a.handles();
+    h.sort();
+    h.dedup();
+    assert_eq!(h.len(), 5);
+}
+
+#[test]
+fn applies_before_the_first_lease_wait_for_it() {
+    let (mut server, mut a, mut b, bytes) = two();
+    let first = a.handles()[0].clone();
+    a.color(&first, 3).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    // A page joins late from the first copy: the page sends the state at the drawing's
+    // revision, the changes since, and the ids it asked for come after them.
+    let mut c = Page::new();
+    c.open(&bytes, true, false);
+    c.state(0);
+    c.msg(json!({ "type": "cadcraft:collab-apply", "changes": [] }));
+    c.msg(server.since(0));
+    c.pump();
+    let ask = c.sent("collab-id-lease");
+    assert_eq!(ask.len(), 1, "the first lease is asked for");
+    assert!(c.read_only(), "read-only until the lease comes");
+    assert!(c.line(9).is_err());
+    assert_ne!(c.shape(), a.shape(), "the changes wait for the lease");
+    c.glue.outbox.clear();
+    let (from, n) = server.grant(&ask[0]);
+    c.msg(json!({ "type": "cadcraft:collab-ids", "from": from, "count": n }));
+    c.pump();
+    assert_eq!(c.shape(), a.shape(), "taken in once syncing starts");
+    assert!(!c.read_only());
+    c.line(9).unwrap();
+    server.settle(&mut [&mut a, &mut b, &mut c]);
+    assert_eq!(a.shape(), c.shape());
+    assert_eq!(b.shape(), c.shape());
+}
+
+#[test]
+fn a_refresh_rejoins_with_my_edits_not_yet_ordered() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    b.color(&h[1], 5).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    // A goes offline and edits: what it sends is lost.
+    server.deaf.push(0);
+    a.color(&h[2], 6).unwrap();
+    a.line(7).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    server.deaf.clear();
+    b.color(&h[0], 2).unwrap();
+    server.settle(&mut [&mut b]);
+    // Back: the server's saved copy is B's; the page resets, reopens it, then forwards the rest.
+    let (bytes, collab) = b.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    assert_eq!(collab["rev"].as_u64(), Some(server.rev));
+    rejoin(&mut a, &bytes, &collab);
+    assert!(!a.read_only(), "the lease it had goes on");
+    server.settle(&mut [&mut a, &mut b]);
+    assert_eq!(a.shape(), b.shape());
+    let shape = a.shape();
+    assert!(shape.iter().any(|e| e.contains("Index(6)")), "my colour is kept: {shape:?}");
+    assert!(shape.iter().any(|e| e.contains("Index(2)")), "and theirs taken: {shape:?}");
+    assert_eq!(shape.len(), 4, "with my line");
+}
+
+#[test]
+fn a_stop_drops_the_reset_waiting_for_its_reopen() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    server.deaf.push(0);
+    a.color(&h[0], 4).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    let (bytes, collab) = b.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    a.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": collab["rev"], "reset": true, "meta": collab["meta"] }));
+    a.msg(json!({ "type": "cadcraft:collab-role", "role": "view" }));
+    a.pump();
+    // The page stopped: what it opens next is a drawing of its own.
+    a.open(&bytes, true, false);
+    assert!(!a.app.session.sim_on(), "no syncing without the server's state");
+    assert!(!a.shape().iter().any(|e| e.contains("Index(4)")));
+    assert!(a.glue.notes.iter().any(|n| n.contains("옮기지 못했습니다")));
+}
+
+#[test]
+fn a_view_role_after_the_reopen_keeps_the_reset() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    server.deaf.push(0);
+    a.color(&h[0], 4).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    let (bytes, collab) = b.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    rejoin(&mut a, &bytes, &collab);
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-role", "role": "view" }));
+    a.pump();
+    assert!(a.shape().iter().any(|e| e.contains("Index(4)")), "my edit is on the reopened drawing");
+    assert!(a.read_only());
+    assert!(a.sent("collab-changed").is_empty(), "nothing goes out once stopped");
+    assert!(!a.glue.may_discard(), "and the bridge keeps what it shows");
+}
+
+#[test]
+fn a_view_only_page_syncs_without_ids() {
+    let bytes = base();
+    let mut server = Server::new();
+    let (mut a, mut v) = (Page::new(), Page::new());
+    a.open(&bytes, true, false);
+    a.state(0);
+    v.open(&bytes, true, true);
+    v.state(0);
+    v.pump();
+    assert!(v.sent("collab-id-lease").is_empty(), "a page that only watches asks for no ids");
+    server.settle(&mut [&mut a, &mut v]);
+    let first = a.handles()[0].clone();
+    a.color(&first, 3).unwrap();
+    a.line(4).unwrap();
+    server.settle(&mut [&mut a, &mut v]);
+    assert_eq!(a.shape(), v.shape());
+    assert!(v.read_only() && v.line(1).is_err());
+    // The bridge's safety net (back to the saved drawing under read-only) leaves it alone.
+    assert!(!v.glue.may_discard());
+    let uid = v.app.session.state().unwrap().uid;
+    assert!(!v.with(|p| p.app.host_dirty(uid)));
+    // A user save is refused; the saved copy is answered.
+    assert_eq!(v.with(|p| p.app.host_bytes(uid, true)).unwrap_err(), "read-only");
+    assert!(v.with(|p| p.glue.snapshot(&p.app)).is_ok());
+}
+
+#[test]
+fn the_saved_copy_holds_what_the_server_ordered() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    b.color(&h[0], 2).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    server.deaf.push(0);
+    a.color(&h[1], 6).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    let dirty = a.app.session.state().unwrap().is_dirty();
+    let (bytes, collab) = a.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    assert_eq!(collab["rev"].as_u64(), Some(server.rev));
+    assert!(collab["meta"].is_object());
+    assert_eq!(a.app.session.state().unwrap().is_dirty(), dirty, "the unsaved state stays");
+    let d = cadcraft_io::read(&bytes, "copy.dxf").unwrap();
+    let colors: Vec<String> = d.model.iter().map(|e| format!("{:?}", e.common.color)).collect();
+    assert!(colors.iter().any(|c| c.contains("Index(2)")), "{colors:?}");
+    assert!(!colors.iter().any(|c| c.contains("Index(6)")), "my edit not ordered is not in it");
+    // A drawing not syncing has no saved copy to give.
+    let mut solo = Page::new();
+    solo.open(&base(), false, false);
+    assert_eq!(solo.with(|p| p.glue.snapshot(&p.app)).unwrap_err(), "not-sync");
+}
+
+#[test]
+fn a_stale_refusal_twice_at_one_revision_resyncs() {
+    let (_, mut a, _, _) = two();
+    let first = a.handles()[0].clone();
+    a.color(&first, 1).unwrap();
+    a.pump();
+    let sent = a.sent("collab-changed");
+    assert_eq!(sent.len(), 1);
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-reject", "seq": sent[0]["seq"], "reason": "stale" }));
+    a.pump();
+    let again = a.sent("collab-changed");
+    assert_eq!(again.len(), 1, "sent again at once");
+    assert!(a.sent("collab-resync").is_empty());
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-reject", "seq": again[0]["seq"], "reason": "stale" }));
+    a.pump();
+    assert_eq!(a.sent("collab-resync").len(), 1, "the server dropped what this editor is based on");
+    assert!(a.sent("collab-changed").is_empty());
+}
+
+#[test]
+fn a_late_refusal_of_another_bundle_is_ignored() {
+    let (_, mut a, _, _) = two();
+    let first = a.handles()[0].clone();
+    a.color(&first, 1).unwrap();
+    a.pump();
+    let seq = a.sent("collab-changed")[0]["seq"].as_u64().unwrap();
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-reject", "seq": seq + 7, "reason": "stale" }));
+    a.pump();
+    assert!(a.glue.outbox.is_empty());
+    assert!(a.app.session.sim_inflight());
+}
+
+#[test]
+fn a_lease_below_the_drawing_is_asked_again_then_editing_stops() {
+    let bytes = base();
+    let mut a = Page::new();
+    a.open(&bytes, true, false);
+    a.state(0);
+    a.pump();
+    for round in 0..3 {
+        let ask = a.sent("collab-id-lease");
+        assert_eq!(ask.len(), 1, "round {round}");
+        a.glue.outbox.clear();
+        a.msg(json!({ "type": "cadcraft:collab-ids", "from": 1, "count": 4096 }));
+        a.pump();
+    }
+    assert!(a.sent("collab-id-lease").is_empty(), "asked twice again, then no more");
+    assert!(a.app.session.sim_on(), "syncing without ids: the others' edits come in");
+    assert!(a.read_only() && a.line(3).is_err());
+    assert!(a.glue.notes.iter().any(|n| n.contains("새 개체를 만들 수 없습니다")));
+}
+
+#[test]
+fn a_lease_refused_for_now_is_asked_again_later() {
+    let bytes = base();
+    let mut a = Page::new();
+    a.open(&bytes, true, false);
+    a.state(0);
+    a.pump();
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-ids", "count": 0, "code": "rate" }));
+    a.pump_at(1000.0);
+    assert!(a.sent("collab-id-lease").is_empty());
+    assert_eq!(a.glue.wake_after(1000.0), Some(3000));
+    a.pump_at(4100.0);
+    assert_eq!(a.sent("collab-id-lease").len(), 1);
+    assert!(a.read_only());
+}
+
+#[test]
+fn opens_replaced_in_one_frame_keep_the_queue_moving() {
+    let bytes = base();
+    let mut a = Page::new();
+    // Two opens queued; the first is replaced before it is drawn.
+    a.msg(json!({ "type": "open", "sync": true, "readOnly": false }));
+    a.glue.opened(Opened::Superseded);
+    a.open(&bytes, true, false);
+    a.state(0);
+    a.pump();
+    assert_eq!(a.sent("collab-id-lease").len(), 1, "the state reached the drawing opened");
+}
+
+#[test]
+fn a_command_short_of_ids_asks_for_a_bigger_lease() {
+    let bytes = base();
+    let mut a = Page::new();
+    a.open(&bytes, true, false);
+    a.state(0);
+    a.pump();
+    let ask = a.sent("collab-id-lease");
+    a.glue.outbox.clear();
+    let from = ask[0]["minFrom"].as_u64().unwrap() + 1;
+    a.msg(json!({ "type": "cadcraft:collab-ids", "from": from, "count": 2 }));
+    a.pump();
+    let before = a.shape();
+    // Three segments need three numbers: refused and taken back.
+    let r = a.run("line", json!({ "points": [[0, 50], [10, 50], [10, 60], [0, 60]] }));
+    assert!(r.is_err(), "{r:?}");
+    assert_eq!(a.shape(), before);
+    // The lease asked for when few were left is refused for now; asked again, it holds the
+    // numbers the command was short of too.
+    assert_eq!(a.sent("collab-id-lease").len(), 1);
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-ids", "count": 0, "code": "rate" }));
+    a.pump();
+    assert!(a.sent("collab-id-lease").is_empty());
+    a.pump_at(5000.0);
+    let again = a.sent("collab-id-lease");
+    assert_eq!(again.len(), 1);
+    assert!(again[0]["n"].as_u64().unwrap() > 4096, "{again:?}");
+}
+
+#[test]
+fn edits_while_a_reset_waits_for_its_reopen_go_on_the_reopened_drawing() {
+    let (mut server, mut a, mut b, _) = two();
+    let h = a.handles();
+    b.color(&h[0], 2).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    let (bytes, collab) = b.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    // The reset comes; the saved copy is still downloading when A edits.
+    a.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": collab["rev"], "reset": true, "meta": collab["meta"] }));
+    a.pump();
+    a.color(&h[1], 6).unwrap();
+    a.pump();
+    assert!(a.sent("collab-changed").is_empty(), "nothing is sent from the drawing about to go");
+    a.open(&bytes, true, false);
+    server.settle(&mut [&mut a, &mut b]);
+    assert_eq!(a.shape(), b.shape());
+    assert_eq!(server.log.len(), 2, "my edit went once, from the reopened drawing");
+    assert!(b.shape().iter().any(|e| e.contains("Index(6)")));
+}
+
+#[test]
+fn a_first_welcome_that_resets_syncs_the_reopened_copy() {
+    let (mut server, mut a, mut b, bytes) = two();
+    let first = a.handles()[0].clone();
+    a.color(&first, 3).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    let (copy, collab) = a.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    let mut c = Page::new();
+    c.open(&bytes, true, false);
+    c.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": collab["rev"], "reset": true, "meta": collab["meta"] }));
+    c.pump();
+    assert!(c.sent("collab-id-lease").is_empty(), "no lease for the drawing about to go");
+    c.open(&copy, true, false);
+    c.msg(json!({ "type": "cadcraft:collab-apply", "changes": [], "floor": 0 }));
+    server.settle(&mut [&mut a, &mut b, &mut c]);
+    assert!(c.app.session.sim_on() && !c.read_only());
+    assert_eq!(c.app.session.sim_rev(), server.rev);
+    c.line(3).unwrap();
+    server.settle(&mut [&mut a, &mut b, &mut c]);
+    assert_eq!(a.shape(), c.shape());
+}
+
+#[test]
+fn a_late_page_reset_to_the_first_revision_takes_the_changes() {
+    let (mut server, mut a, mut b, bytes) = two();
+    let first = a.handles()[0].clone();
+    a.color(&first, 3).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    let mut c = Page::new();
+    c.open(&bytes, true, false);
+    c.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": 0, "reset": true, "floor": 1 }));
+    c.pump();
+    c.open(&bytes, true, false);
+    c.msg(server.since(0));
+    server.settle(&mut [&mut a, &mut b, &mut c]);
+    assert!(c.app.session.sim_on() && !c.read_only());
+    assert_eq!(c.shape(), a.shape());
+    c.line(8).unwrap();
+    server.settle(&mut [&mut a, &mut b, &mut c]);
+    assert_eq!(a.shape(), c.shape());
+    assert_eq!(b.shape(), c.shape());
+}
+
+#[test]
+fn a_failed_reopen_leaves_the_drawing_read_only() {
+    let (mut server, mut a, mut b, _) = two();
+    let (_, collab) = b.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    a.msg(json!({ "type": "cadcraft:collab-sync-state", "rev": collab["rev"], "reset": true, "meta": collab["meta"] }));
+    a.open(b"not a drawing", true, false);
+    assert!(a.read_only(), "it no longer reaches the others");
+    assert!(a.glue.notes.iter().any(|n| n.contains("열지 못했습니다")));
+    server.settle(&mut [&mut a, &mut b]);
+}

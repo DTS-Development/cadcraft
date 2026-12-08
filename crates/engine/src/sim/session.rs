@@ -46,6 +46,16 @@ impl Carry {
     pub fn is_empty(&self) -> bool {
         self.dropped.is_empty()
     }
+
+    /// How many writes there are to put back.
+    pub fn len(&self) -> usize {
+        self.dropped.len()
+    }
+
+    /// Numbers left in the lease it keeps.
+    pub fn ids_left(&self) -> u64 {
+        self.ids.left()
+    }
 }
 
 impl DocState {
@@ -278,6 +288,17 @@ impl Session {
     /// Numbers left in the lease.
     pub fn sim_ids_left(&self) -> u64 {
         self.state().map_or(0, |st| st.drawing().ids.left())
+    }
+
+    /// How many more numbers than the lease held commands asked for since the last call (they
+    /// were refused): the next lease asked for holds that many more.
+    pub fn sim_take_short(&self) -> u64 {
+        self.state().map_or(0, |st| st.drawing().ids.take_short())
+    }
+
+    /// The number of the bundle in flight.
+    pub fn sim_inflight_seq(&self) -> Option<(u64, usize)> {
+        self.sim()?.state.resend().map(|o| (o.seq, o.ops.len()))
     }
 
     /// The lowest a lease may start above (see [`min_from`]).

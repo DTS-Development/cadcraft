@@ -6,7 +6,7 @@
 /// The open options of the host's `cadcraft:open` this build understands (sent with
 /// `cadcraft:ready`). A host asking for one that is missing (an older build) is turned away
 /// instead of getting a drawing it can still edit.
-pub const OPEN_OPTIONS: &[&str] = &["readOnly", "chrome", "zoomControls"];
+pub const OPEN_OPTIONS: &[&str] = &["readOnly", "chrome", "zoomControls", "sync"];
 
 /// How a drawing is shown, from the booleans of the host's open message. One that is not given
 /// keeps today's behaviour: editable, with the chrome and without the zoom bar.

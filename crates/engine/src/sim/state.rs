@@ -41,6 +41,11 @@ impl Dropped {
     pub fn is_empty(&self) -> bool {
         self.ops.is_empty()
     }
+
+    /// How many writes were taken off.
+    pub fn len(&self) -> usize {
+        self.ops.len()
+    }
 }
 
 #[derive(Clone, Debug)]
