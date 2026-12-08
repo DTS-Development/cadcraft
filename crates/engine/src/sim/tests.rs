@@ -483,3 +483,20 @@ fn order_keys_read_the_same_across_folds_and_copies() {
     assert_eq!(start.len(), fresh.len());
     assert!(ents().all(|it| start.get(&it) == fresh.get(&it)));
 }
+
+/// A header write whose value is not a header value is dropped: the variable stays as it was.
+/// Deleting it (no value) still deletes it.
+#[test]
+fn a_header_write_that_does_not_read_is_dropped() {
+    use super::model::{ApplyCx, apply};
+    let mut d = base();
+    d.header.vars.insert("LTSCALE".into(), HVal::Real(2.0));
+    d.header.vars.insert("PDMODE".into(), HVal::Real(3.0));
+    let mut idx = Idx::init(&d);
+    let mut cx = ApplyCx::default();
+    let ops = [Reg::new(Item::Head, "LTSCALE", Some(serde_json::json!({"no": "such"}))), Reg::new(Item::Head, "PDMODE", None)];
+    apply(&mut d, &mut idx, &ops, &mut cx);
+    assert!(matches!(d.header.vars.get("LTSCALE"), Some(HVal::Real(v)) if *v == 2.0));
+    assert!(!d.header.vars.contains_key("PDMODE"));
+    assert_eq!(cx.dropped, 1);
+}

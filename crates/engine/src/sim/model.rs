@@ -992,10 +992,12 @@ pub fn apply(doc: &mut Drawing, idx: &mut Idx, ops: &[Reg], cx: &mut ApplyCx) {
                     if personal_var(p) {
                         continue;
                     }
-                    match v.and_then(|v| serde_json::from_value::<HVal>(v.clone()).ok()) {
-                        Some(v) => {
+                    // A value that is not a header value is dropped (the variable stays).
+                    match v.map(|v| serde_json::from_value::<HVal>(v.clone())) {
+                        Some(Ok(v)) => {
                             h.vars.insert(p.to_string(), v);
                         }
+                        Some(Err(_)) => cx.dropped += 1,
                         None => {
                             h.vars.remove(p);
                         }
