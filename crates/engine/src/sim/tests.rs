@@ -230,6 +230,9 @@ struct Server {
 fn send(eds: &mut [Ed], srv: &mut Server, i: usize, rng: &mut Rng) {
     let max = if rng.chance(1, 3) { 200 } else { usize::MAX };
     let Some(out) = eds[i].st.take_outgoing(&eds[i].doc, max, 1 + rng.below(40)) else { return };
+    // Measured while cut: the size of the writes as sent, without writing them again.
+    let size = encode_ops(&out.ops).to_string().len();
+    assert_eq!(out.bytes, (max != usize::MAX).then_some(size));
     srv.rev += 1;
     for (j, e) in eds.iter_mut().enumerate() {
         if j == i {

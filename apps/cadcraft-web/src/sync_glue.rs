@@ -632,9 +632,11 @@ impl SyncGlue {
             // ever, or the connection closed when far over. It is not sent but goes back to the
             // server's state here (the drawing is quiet), and the rest goes on.
             // The server measures JavaScript string units (UTF-16): never more than UTF-8 bytes,
-            // so counted only when the bytes are over.
+            // so counted only when the bytes are over. The writes' bytes come measured when the
+            // bundle was cut: well under, the bundle is not written out once more to know.
+            let surely_under = o.bytes.is_some_and(|b| b.saturating_add(64) <= MAX_CHANGE_BYTES);
             let over = |s: String| s.len() > MAX_CHANGE_BYTES && s.encode_utf16().count() > MAX_CHANGE_BYTES;
-            if o.ops.len() > MAX_CHANGE_OPS || over(data.to_string()) {
+            if o.ops.len() > MAX_CHANGE_OPS || (!surely_under && over(data.to_string())) {
                 if let Err(e) = app.session.sim_refuse() {
                     return self.resync(&e);
                 }

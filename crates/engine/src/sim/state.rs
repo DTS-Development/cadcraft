@@ -34,6 +34,8 @@ pub struct Outgoing {
     pub ops: Vec<Reg>,
     pub base: u64,
     pub seq: u64,
+    /// The length of `ops` as JSON (`encode_ops`), when it was measured (a bundle cut to a size).
+    pub bytes: Option<usize>,
 }
 
 /// Unordered edits taken off a drawing that is being started again from the server's state.
@@ -79,8 +81,8 @@ fn keys(ops: &[Reg]) -> HashSet<(Item, String)> {
 }
 
 /// How many of `ops` go in a bundle of about `max` bytes (as JSON) and at most `max_ops` writes:
-/// whole runs of one item, at least one.
-fn cut_at(ops: &[Reg], max: usize, max_ops: usize) -> usize {
+/// whole runs of one item, at least one. With their length as JSON, when `max` is a size.
+fn cut_at(ops: &[Reg], max: usize, max_ops: usize) -> (usize, Option<usize>) {
     let mut used = 0usize;
     let mut cut = 0usize;
     let mut i = 0;
@@ -94,13 +96,15 @@ fn cut_at(ops: &[Reg], max: usize, max_ops: usize) -> usize {
             j += 1;
         }
         if cut > 0 && (used.saturating_add(run) > max || j > max_ops) {
-            return cut;
+            break;
         }
         used = used.saturating_add(run);
         cut = j;
         i = j;
     }
-    cut
+    // Each write was counted in brackets of its own and with the comma after it: the bundle has
+    // one pair of brackets and a comma fewer.
+    (cut, (max != usize::MAX).then(|| used + 1 - 2 * cut))
 }
 
 impl SimState {
@@ -187,7 +191,7 @@ impl SimState {
             self.spare = spare;
             return None;
         }
-        let cut = cut_at(&ops, max_bytes, max_ops.max(1));
+        let (cut, bytes) = cut_at(&ops, max_bytes, max_ops.max(1));
         if cut >= ops.len() {
             // All of it goes: the sent view is the drawing again (sharing its lists).
             self.sent = doc.clone();
@@ -201,7 +205,8 @@ impl SimState {
         }
         self.client.local_edit(ops);
         let b = self.client.next_send()?;
-        Some(Outgoing { ops: b.ops, base: b.base, seq: b.seq })
+        // Nothing was in flight: the bundle is these writes.
+        Some(Outgoing { ops: b.ops, base: b.base, seq: b.seq, bytes })
     }
 
     /// What [`SimState::take_outgoing`] last found numbered outside the lease or named too long,
@@ -213,7 +218,7 @@ impl SimState {
     /// The bundle in flight again, as it was sent (after a reconnect).
     pub fn resend(&self) -> Option<Outgoing> {
         let b = self.client.resend()?;
-        Some(Outgoing { ops: b.ops, base: b.base, seq: b.seq })
+        Some(Outgoing { ops: b.ops, base: b.base, seq: b.seq, bytes: None })
     }
 
     /// The bundle in flight was refused: it goes again with the rest, from what the server has.
