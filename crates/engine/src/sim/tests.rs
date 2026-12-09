@@ -541,3 +541,32 @@ fn a_header_write_that_does_not_read_is_dropped() {
     assert!(!d.header.vars.contains_key("PDMODE"));
     assert_eq!(cx.dropped, 1);
 }
+
+/// A write in flight goes back over a value read back from a saved file, which differs from the
+/// one it was written over in the last digits (radians written as degrees and read back).
+#[test]
+fn a_write_in_flight_goes_back_over_an_angle_read_from_a_file() {
+    let mut d = base();
+    d.model.push(Entity::new(Handle(0x200), EntityKind::Arc(cadcraft_doc::Arc { center: Vec3::ZERO, radius: 5.0, start: 0.1, end: 2.0 })));
+    d.handseed = 0x201;
+    let mut st = SimState::new(&d, None, 0, 0);
+    let mut doc = d.clone();
+    modify(&mut doc, Handle(0x200), |e| {
+        if let EntityKind::Arc(a) = &mut e.kind {
+            a.start = 0.5;
+        }
+    });
+    st.take_outgoing(&doc, usize::MAX, usize::MAX).unwrap();
+    let dropped = st.take_dropped(&doc);
+    // The server's drawing the way one joining gets it: through a DXF file.
+    let mut fresh = cadcraft_io::read_dxf(cadcraft_io::write_dxf(&d).as_bytes()).unwrap();
+    let start = |d: &Drawing| match &d.entity(Handle(0x200)).unwrap().kind {
+        EntityKind::Arc(a) => a.start,
+        _ => panic!("not an arc"),
+    };
+    assert_ne!(start(&fresh), 0.1);
+    assert!((start(&fresh) - 0.1).abs() < 1e-15);
+    let mut again = SimState::new(&fresh, None, 0, 0);
+    assert_eq!(again.reapply(dropped, &mut fresh), 0);
+    assert_eq!(start(&fresh), 0.5);
+}

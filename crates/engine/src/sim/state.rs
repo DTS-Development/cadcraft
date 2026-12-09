@@ -371,13 +371,32 @@ impl SimState {
             .ops
             .into_iter()
             .filter(|r| match d.flight.get(&(r.item.clone(), r.prop.clone())) {
-                Some(base) => now.get(&r.item, &r.prop) == *base,
+                Some(base) => near(now.get(&r.item, &r.prop).as_ref(), base.as_ref()),
                 None => true,
             })
             .collect();
         let mut cx = ApplyCx::default();
         apply(doc, &mut self.local_idx, &ops, &mut cx);
         cx.dropped
+    }
+}
+
+/// How far apart two numbers may be (relative to their size, at least 1) and still be the same
+/// value: a drawing read from a saved file (one joining or starting again gets the server's that
+/// way) has angles written in degrees and read back in radians, hatch lines rotated and scaled
+/// and back, a few units in the last place off (1e-14 on 45°); an edit moves them far more.
+const NEAR: f64 = 1e-9;
+
+/// Whether `a` and `b` are the same value, numbers within [`NEAR`] (see there).
+fn near(a: Option<&Value>, b: Option<&Value>) -> bool {
+    match (a, b) {
+        (Some(Value::Number(x)), Some(Value::Number(y))) => match (x.as_f64(), y.as_f64()) {
+            (Some(x), Some(y)) => (x - y).abs() <= NEAR * x.abs().max(y.abs()).max(1.0),
+            _ => x == y,
+        },
+        (Some(Value::Array(x)), Some(Value::Array(y))) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| near(Some(x), Some(y))),
+        (Some(Value::Object(x)), Some(Value::Object(y))) => x.len() == y.len() && x.iter().all(|(k, v)| near(Some(v), y.get(k))),
+        _ => a == b,
     }
 }
 
