@@ -1319,3 +1319,4 @@
 	An object was too large to share with the others, so your change to it was undone.	Un objeto era demasiado grande para compartirlo; su cambio en él se deshizo.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	llegan más números de objeto del servidor. No se cambió nada; vuelva a intentarlo en un momento
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Se quitaron objetos creados mientras llegaban más números de objeto: {n}. Vuelva a intentarlo en un momento.
+	Changes to things whose names are too long to share were undone: {n}.	Se deshicieron cambios en elementos con nombres demasiado largos para compartir: {n}.

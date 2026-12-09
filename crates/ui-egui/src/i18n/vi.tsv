@@ -1508,3 +1508,4 @@ menu	Modify	Hiệu chỉnh
 	An object was too large to share with the others, so your change to it was undone.	Một đối tượng quá lớn để chia sẻ nên thay đổi của bạn trên nó đã được hoàn tác.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	máy chủ đang gửi thêm số hiệu đối tượng. Không có gì thay đổi; hãy thử lại sau giây lát
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Số đối tượng tạo ra khi đang chờ thêm số hiệu đối tượng đã bị gỡ: {n}. Hãy thử lại sau giây lát.
+	Changes to things whose names are too long to share were undone: {n}.	Số thay đổi trên mục có tên quá dài để chia sẻ đã được hoàn tác: {n}.

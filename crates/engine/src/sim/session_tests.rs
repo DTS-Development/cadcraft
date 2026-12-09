@@ -431,6 +431,38 @@ fn an_object_numbered_outside_the_lease_is_never_sent() {
     assert!(!n.s[0].sim_pending());
 }
 
+/// A layer read from a file with a name longer than a bundle reads back: changing it is never
+/// sent (every editor would refuse it and start again); it goes back and the rest goes.
+#[test]
+fn a_record_named_too_long_is_never_sent() {
+    let name: String = std::iter::repeat_n('가', 400).collect();
+    let mut d = base();
+    d.layers.push(cadcraft_doc::Layer::new(&name));
+    let mut n = Net::start(2);
+    n.s = (0..2).map(|i| editor(d.clone(), None, 0, 0x10000 * (i as u64 + 1))).collect();
+    let layer_color = |s: &Session| format!("{:?}", s.doc().unwrap().layer(&name).unwrap().color);
+    let first = layer_color(&n.s[0]);
+    n.s[0].execute("layer.set", &json!({ "name": name, "color": 3 })).unwrap();
+    assert_ne!(layer_color(&n.s[0]), first);
+    set(&mut n.s[0], L1, json!({"color": 2}));
+    let mut sent = vec![];
+    for _ in 0..3 {
+        if let Some(o) = n.s[0].sim_take_outgoing(usize::MAX, MAX_BUNDLE_OPS) {
+            sent.extend(o.ops.iter().map(|r| r.item.clone()));
+            n.s[0].sim_fail();
+        }
+    }
+    assert!(!sent.iter().any(Item::name_too_long), "{sent:?}");
+    assert!(sent.contains(&Item::Ent(L1)));
+    assert_eq!(layer_color(&n.s[0]), first, "taken back");
+    assert_eq!(n.s[0].sim_take_long_dropped(), 1);
+    assert_eq!(n.s[0].sim_take_spare_dropped(), 0);
+    n.settle();
+    n.converged();
+    assert_eq!(color(&n.s[1], L1), format!("{:?}", Color::from_aci(2)));
+    assert!(!n.s[0].sim_pending());
+}
+
 /// A layout name of 255 Korean letters (765 bytes, within what LAYOUT takes) reaches the others:
 /// the bundle reads back as it was sent.
 #[test]

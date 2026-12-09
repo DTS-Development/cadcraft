@@ -41,6 +41,8 @@ pub struct SimDoc {
     quiet: RefCell<Option<(Weak<cadcraft_doc::Drawing>, u64, bool)>>,
     /// Objects numbered outside the lease taken off the drawing unsent, not yet told.
     spare_dropped: usize,
+    /// Records named too long to share whose changes were taken back, not yet told.
+    long_dropped: usize,
 }
 
 impl SimDoc {
@@ -134,7 +136,7 @@ impl Session {
             lost = state.reapply(d, Arc::make_mut(&mut st.doc));
             st.revision += 1;
         }
-        st.sim = Some(Box::new(SimDoc { state, held: VecDeque::new(), quiet: RefCell::new(None), spare_dropped: 0 }));
+        st.sim = Some(Box::new(SimDoc { state, held: VecDeque::new(), quiet: RefCell::new(None), spare_dropped: 0, long_dropped: 0 }));
         Ok(lost)
     }
 
@@ -196,7 +198,9 @@ impl Session {
         let spare = sim.state.take_spare();
         if !spare.is_empty() {
             // Taken back (the drawing is quiet), with the rest sent next time.
-            sim.spare_dropped += spare.len();
+            let long = spare.iter().filter(|i| i.name_too_long()).count();
+            sim.long_dropped += long;
+            sim.spare_dropped += spare.len() - long;
             sim.held.push_back(Held::Revert(spare));
             let _ = self.sim_flush();
             return None;
@@ -363,6 +367,11 @@ impl Session {
     /// last call (a command that ran out of numbers was not undone).
     pub fn sim_take_spare_dropped(&mut self) -> usize {
         self.state_mut().ok().and_then(|st| st.sim.as_mut()).map_or(0, |s| std::mem::take(&mut s.spare_dropped))
+    }
+
+    /// How many records named too long to share had their changes taken back since the last call.
+    pub fn sim_take_long_dropped(&mut self) -> usize {
+        self.state_mut().ok().and_then(|st| st.sim.as_mut()).map_or(0, |s| std::mem::take(&mut s.long_dropped))
     }
 
     /// Numbers left in the lease.

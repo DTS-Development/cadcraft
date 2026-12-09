@@ -620,6 +620,10 @@ impl SyncGlue {
         if spare > 0 {
             self.note(tf!("Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.", n = spare));
         }
+        let long = app.session.sim_take_long_dropped();
+        if long > 0 {
+            self.note(tf!("Changes to things whose names are too long to share were undone: {n}.", n = long));
+        }
         if let Some(o) = out {
             self.last_seq = self.last_seq.max(o.seq);
             let data = json!({ "v": 1, "ops": encode_ops(&o.ops) });

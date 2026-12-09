@@ -1405,3 +1405,4 @@ menu	View	Nézet
 	An object was too large to share with the others, so your change to it was undone.	Egy objektum túl nagy volt a megosztáshoz, ezért a módosítását visszavontuk.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	további objektumszámok érkeznek a szervertől. Semmi sem változott; próbálja újra egy pillanat múlva
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Eltávolított objektumok, amelyek a további objektumszámok érkezése közben készültek: {n}. Próbálja újra egy pillanat múlva.
+	Changes to things whose names are too long to share were undone: {n}.	Visszavont módosítások a megosztáshoz túl hosszú nevű elemeken: {n}.

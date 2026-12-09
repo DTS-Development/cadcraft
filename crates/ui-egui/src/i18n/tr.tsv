@@ -1408,3 +1408,4 @@ menu	View	Görünüm
 	An object was too large to share with the others, so your change to it was undone.	Bir nesne paylaşılamayacak kadar büyüktü; üzerindeki değişikliğiniz geri alındı.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	sunucudan yeni nesne numaraları geliyor. Hiçbir şey değişmedi; birazdan yeniden deneyin
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Yeni nesne numaraları gelirken oluşturulup kaldırılan nesneler: {n}. Birazdan yeniden deneyin.
+	Changes to things whose names are too long to share were undone: {n}.	Paylaşmak için adı çok uzun olan öğelerdeki geri alınan değişiklikler: {n}.

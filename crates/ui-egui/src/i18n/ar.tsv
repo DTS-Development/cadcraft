@@ -1428,3 +1428,4 @@ menu	View	عرض
 	An object was too large to share with the others, so your change to it was undone.	كان أحد الكائنات أكبر من أن يُشارك، لذا تم التراجع عن تعديلك عليه.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	المزيد من أرقام الكائنات في الطريق من الخادم. لم يتغير شيء؛ أعد المحاولة بعد لحظات
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	أُزيلت كائنات أُنشئت بينما كانت أرقام كائنات إضافية في الطريق: {n}. أعد المحاولة بعد لحظات.
+	Changes to things whose names are too long to share were undone: {n}.	تم التراجع عن تغييرات على عناصر أسماؤها أطول من أن تُشارك: {n}.

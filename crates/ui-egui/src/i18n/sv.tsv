@@ -2233,3 +2233,4 @@ menu	Modify	Ändra
 	An object was too large to share with the others, so your change to it was undone.	Ett objekt var för stort för att delas, så din ändring av det ångrades.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	fler objektnummer är på väg från servern. Inget ändrades; försök igen om en stund
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Objekt som skapades medan fler objektnummer var på väg togs bort: {n}. Försök igen om en stund.
+	Changes to things whose names are too long to share were undone: {n}.	Ändringar av objekt med för långa namn för att delas ångrades: {n}.

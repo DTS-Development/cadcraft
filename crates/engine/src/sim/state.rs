@@ -69,7 +69,8 @@ pub struct SimState {
     /// Goes up whenever the sent view or the keys of the drawing may have changed: what is
     /// unsent stays the same while it and the drawing do (see [`SimState::changes`]).
     changes: u64,
-    /// Objects numbered outside the lease that [`SimState::take_outgoing`] found and did not send.
+    /// Objects numbered outside the lease, and records named too long to read back, that
+    /// [`SimState::take_outgoing`] found and did not send.
     spare: HashSet<Item>,
 }
 
@@ -175,8 +176,10 @@ impl SimState {
         self.changes += 1;
         let mut ops = diff(&self.sent, &self.sent_idx, doc, &mut self.local_idx);
         // Objects numbered outside the lease (a command that ran out of numbers was not undone)
-        // may take another editor's numbers: they never go; the caller takes them back.
-        let spare: HashSet<Item> = ops.iter().filter(|r| matches!(r.item, Item::Ent(h) if h >= LEASE_LIMIT)).map(|r| r.item.clone()).collect();
+        // may take another editor's numbers, and a record named too long (read from a file) would
+        // be refused by every reader: they never go; the caller takes them back.
+        let spare: HashSet<Item> =
+            ops.iter().filter(|r| matches!(r.item, Item::Ent(h) if h >= LEASE_LIMIT) || r.item.name_too_long()).map(|r| r.item.clone()).collect();
         if !spare.is_empty() {
             self.spare = spare;
             return None;
@@ -198,8 +201,8 @@ impl SimState {
         Some(Outgoing { ops: b.ops, base: b.base, seq: b.seq })
     }
 
-    /// What [`SimState::take_outgoing`] last found numbered outside the lease, to take back with
-    /// [`SimState::revert`].
+    /// What [`SimState::take_outgoing`] last found numbered outside the lease or named too long,
+    /// to take back with [`SimState::revert`].
     pub fn take_spare(&mut self) -> HashSet<Item> {
         std::mem::take(&mut self.spare)
     }

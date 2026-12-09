@@ -1284,3 +1284,4 @@ menu	Modify	Modifikace
 	An object was too large to share with the others, so your change to it was undone.	Objekt byl příliš velký na sdílení; vaše změna byla vrácena.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	další čísla objektů jsou na cestě ze serveru. Nic se nezměnilo; zkuste to za chvíli znovu
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Odebrané objekty vytvořené, zatímco byla další čísla objektů na cestě: {n}. Zkuste to za chvíli znovu.
+	Changes to things whose names are too long to share were undone: {n}.	Vrácené změny položek s názvy příliš dlouhými ke sdílení: {n}.

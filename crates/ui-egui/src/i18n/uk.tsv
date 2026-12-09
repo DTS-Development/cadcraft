@@ -1667,3 +1667,4 @@
 	An object was too large to share with the others, so your change to it was undone.	Об’єкт завеликий для спільної роботи, вашу зміну в ньому скасовано.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	із сервера надходять нові номери об’єктів. Нічого не змінено; спробуйте ще раз за мить
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Вилучено об’єктів, створених до отримання нових номерів об’єктів: {n}. Спробуйте ще раз за мить.
+	Changes to things whose names are too long to share were undone: {n}.	Скасовано змін елементів із задовгими для спільної роботи назвами: {n}.

@@ -1536,3 +1536,4 @@ menu	View	视图
 	An object was too large to share with the others, so your change to it was undone.	对象过大，无法与他人共享，您对它的修改已撤销。
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	服务器正在发送更多对象编号。未作任何更改；请稍后再试
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	已移除在等待更多对象编号时创建的对象：{n}。请稍后再试。
+	Changes to things whose names are too long to share were undone: {n}.	已撤销对名称过长无法共享的项目的更改：{n}。

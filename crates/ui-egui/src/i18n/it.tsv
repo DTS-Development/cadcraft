@@ -1443,3 +1443,4 @@ menu	Modify	Edita
 	An object was too large to share with the others, so your change to it was undone.	Un oggetto era troppo grande per essere condiviso; la modifica è stata annullata.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	altri numeri oggetto stanno arrivando dal server. Non è stato modificato nulla; riprovare tra un momento
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Oggetti creati mentre arrivavano altri numeri oggetto, rimossi: {n}. Riprovare tra un momento.
+	Changes to things whose names are too long to share were undone: {n}.	Modifiche annullate su elementi con nomi troppo lunghi da condividere: {n}.

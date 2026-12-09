@@ -151,6 +151,12 @@ impl Item {
         (!n.is_empty() && n.len() <= MAX_NAME_BYTES && n.to_ascii_lowercase() == n).then(|| Some(Item::Rec(Tab::parse(t)?, n.to_string()))).flatten()
     }
 
+    /// A record whose name is longer than a bundle reads back (one read from a file can be): its
+    /// writes are never sent, or every editor would have to start again.
+    pub fn name_too_long(&self) -> bool {
+        matches!(self, Item::Rec(_, n) if n.len() > MAX_NAME_BYTES)
+    }
+
     pub fn rec(t: Tab, name: &str) -> Item {
         Item::Rec(t, name.to_ascii_lowercase())
     }
