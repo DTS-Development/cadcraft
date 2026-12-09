@@ -177,7 +177,10 @@ impl SimState {
         let mut ops = diff(&self.sent, &self.sent_idx, doc, &mut self.local_idx);
         // Objects numbered outside the lease (a command that ran out of numbers was not undone)
         // may take another editor's numbers, and a record named too long (read from a file) would
-        // be refused by every reader: they never go; the caller takes them back.
+        // be refused by every reader: they never go; the caller takes them back. Only entity
+        // numbers are looked at: names and ids made from numbers (`*U…`, `*A…`, `A$C…`,
+        // constraints) come from the same command, which the overrun refuses whole first
+        // (`refuse_non_finite`); this is the guard behind it, for the objects themselves.
         let spare: HashSet<Item> =
             ops.iter().filter(|r| matches!(r.item, Item::Ent(h) if h >= LEASE_LIMIT) || r.item.name_too_long()).map(|r| r.item.clone()).collect();
         if !spare.is_empty() {
