@@ -8,7 +8,7 @@ use std::sync::Arc;
 use cadcraft_color::Color;
 use cadcraft_doc::{Drawing, Entity, EntityKind, Handle, Line};
 use cadcraft_geom::Vec3;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::model::canon;
 use super::*;
@@ -540,4 +540,49 @@ fn panning_in_a_viewport_keeps_the_drawing_where_it_is() {
     }
     n.settle();
     assert!(!n.s[0].sim_unconfirmed());
+}
+
+/// The dimensions of `d`: handle and shared properties.
+fn dims(d: &Drawing) -> Vec<(u64, Option<Map<String, Value>>)> {
+    d.model.iter().filter(|e| matches!(e.kind, EntityKind::Dimension(_))).map(|e| (e.handle.0, model::props_of(d, &Item::Ent(e.handle.0)))).collect()
+}
+
+#[test]
+fn one_who_joins_from_the_saved_file_draws_a_moved_dimension_like_the_rest() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/apartment.dxf");
+    let d = cadcraft_io::read_dxf(&std::fs::read(path).unwrap()).unwrap();
+    assert!(dims(&d).len() > 3);
+    // A file written and read back shares the same dimensions (what the writer works out,
+    // the measurement and the text place, is not shared).
+    let plain = cadcraft_io::read_dxf(cadcraft_io::write_dxf(&d).as_bytes()).unwrap();
+    assert_eq!(dims(&d), dims(&plain));
+    let mut n = Net { s: vec![editor(d, None, 0, 0x10000)], rev: 0, inbox: vec![VecDeque::new()] };
+    let all: Vec<String> = n.s[0].doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    n.s[0].execute("rotate", &json!({ "handles": all, "base": [1.234_567_89, 9.876_543_21], "angle": 21.123_456_789 })).unwrap();
+    n.settle();
+    // B joins from the room's saved file: its dimensions come with the blocks the writer made.
+    let (snap, meta, rev) = n.s[0].sim_snapshot().unwrap();
+    let back = cadcraft_io::read_dxf(cadcraft_io::write_dxf(&snap).as_bytes()).unwrap();
+    let mut b = Session::empty();
+    b.open_drawing(back, "shared", None);
+    b.sim_enable(Some(&meta), rev, 0, None).unwrap();
+    n.s.push(b);
+    n.inbox.push(VecDeque::new());
+    assert_eq!(dims(n.s[0].doc().unwrap()), dims(n.s[1].doc().unwrap()));
+    let block = |s: &Session, h: u64| match &s.doc().unwrap().entity(Handle(h)).unwrap().kind {
+        EntityKind::Dimension(d) => d.block.clone(),
+        _ => panic!("not a dimension"),
+    };
+    assert!(block(&n.s[1], 0x132).is_some());
+    // A moves a dimension: B draws it from its points, not from the block it came with.
+    n.s[0].execute("move", &json!({ "handles": [Handle(0x132).hex()], "from": [0, 0], "to": [500, 300] })).unwrap();
+    n.settle();
+    assert_eq!(block(&n.s[0], 0x132), None);
+    assert_eq!(block(&n.s[1], 0x132), None);
+    assert_eq!(dims(n.s[0].doc().unwrap()), dims(n.s[1].doc().unwrap()));
+    // And the other way.
+    n.s[1].execute("move", &json!({ "handles": [Handle(0x133).hex()], "from": [0, 0], "to": [10, 10] })).unwrap();
+    n.settle();
+    assert_eq!(block(&n.s[1], 0x133), None);
+    assert_eq!(dims(n.s[0].doc().unwrap()), dims(n.s[1].doc().unwrap()));
 }

@@ -350,7 +350,36 @@ fn ent_props(e: &Entity) -> (String, Props) {
             m.insert(format!("k.{k}"), v);
         }
     }
+    if let EntityKind::Dimension(dm) = &e.kind {
+        fix_dim_props(dm, &mut m);
+    }
     (t, m)
+}
+
+/// What a dimension's drawing is worked out from is shared; what is worked out (the block a file
+/// gave it, the measurement, the text place unless the user put it there, the points its kind
+/// doesn't use) is shared as a fixed value: a file written and read back, or one editor's copy
+/// redrawn, has its own, and each editor draws the dimension from the shared points once they
+/// change (see [`build_entity`]).
+fn fix_dim_props(dm: &cadcraft_doc::Dimension, m: &mut Props) {
+    use cadcraft_doc::DimKind;
+    let zero = || serde_json::to_value(cadcraft_geom::Vec3::ZERO).unwrap_or(Value::Null);
+    m.insert("k.block".into(), Value::Null);
+    m.insert("k.measurement".into(), Value::from(0.0));
+    m.insert("k.insertionPoint".into(), zero());
+    if !dm.user_text_pos {
+        m.insert("k.textMid".into(), zero());
+    }
+    // The points the DXF writer writes for each kind (and the renderer reads).
+    let unused: &[&str] = match dm.kind {
+        DimKind::Angular => &[],
+        DimKind::Angular3P | DimKind::ArcLength => &["p16"],
+        DimKind::Linear { .. } | DimKind::Aligned | DimKind::Ordinate { .. } => &["p15", "p16"],
+        DimKind::Radius | DimKind::Diameter => &["p13", "p14", "p16"],
+    };
+    for p in unused {
+        m.insert(format!("k.{p}"), zero());
+    }
 }
 
 fn exists_val(c: &Cont, t: &str) -> Value {
@@ -390,10 +419,15 @@ fn build_entity(h: Handle, base: Option<&Entity>, t: Option<&str>, changes: &[(&
         (false, Some(e)) => e.common.clone(),
         _ => serde_json::from_value(Value::Object(common)).ok()?,
     };
-    let kind = match (k_changed, base) {
+    let mut kind = match (k_changed, base) {
         (false, Some(e)) => e.kind.clone(),
         _ => serde_json::from_value(Value::Object(kind)).ok()?,
     };
+    // A dimension whose drawing changed is drawn from its points, as an edit here does: the
+    // block it came with (kept: its properties don't share one) shows it as it was.
+    if let (true, Some(_), EntityKind::Dimension(dm)) = (k_changed, base, &mut kind) {
+        dm.block = None;
+    }
     Some(Entity { handle: h, common, kind })
 }
 
