@@ -203,9 +203,11 @@ impl SimState {
         if ops.is_empty() {
             return None;
         }
+        let n = ops.len();
         self.client.local_edit(ops);
         let b = self.client.next_send()?;
-        // Nothing was in flight: the bundle is these writes.
+        // Nothing was in flight: the bundle is these writes (measured only if it is just them).
+        let bytes = bytes.filter(|_| b.ops.len() == n);
         Some(Outgoing { ops: b.ops, base: b.base, seq: b.seq, bytes })
     }
 
