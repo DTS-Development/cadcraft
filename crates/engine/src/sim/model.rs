@@ -715,6 +715,19 @@ fn push_order(out: &mut Vec<Reg>, it: &Item, idx: &Idx, old_idx: &Idx) {
     }
 }
 
+/// Whether two layouts are alike but for their entities, without copying them. Every field is
+/// named, so a new one has to be added here.
+fn same_layout_fields(a: &Layout, b: &Layout) -> bool {
+    let Layout { name, tab_order, page, entities: _, view, ucs, ucs_previous, limits } = a;
+    *name == b.name
+        && *tab_order == b.tab_order
+        && *page == b.page
+        && *view == b.view
+        && *ucs == b.ucs
+        && *ucs_previous == b.ucs_previous
+        && *limits == b.limits
+}
+
 /// Whether two drawings are the same as far as sharing goes, cheaply: lists and blocks are
 /// compared by pointer where they can be.
 pub fn unchanged(old: &Drawing, new: &Drawing) -> bool {
@@ -722,13 +735,7 @@ pub fn unchanged(old: &Drawing, new: &Drawing) -> bool {
         && old.blocks.len() == new.blocks.len()
         && old.blocks.iter().zip(&new.blocks).all(|((ka, a), (kb, b))| ka == kb && Arc::ptr_eq(a, b))
         && old.layouts.len() == new.layouts.len()
-        && old.layouts.iter().zip(&new.layouts).all(|(a, b)| {
-            a.entities.same_as(&b.entities) && {
-                let (mut a, mut b) = (a.clone(), b.clone());
-                (a.entities, b.entities) = (EntityStore::new(), EntityStore::new());
-                a == b
-            }
-        })
+        && old.layouts.iter().zip(&new.layouts).all(|(a, b)| a.entities.same_as(&b.entities) && same_layout_fields(a, b))
         && shared_header(old) == shared_header(new)
         && old.parametric == new.parametric
         && old.constraints == new.constraints
