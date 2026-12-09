@@ -469,6 +469,31 @@ fn asking_what_is_unsent_does_not_copy_the_keys_whole() {
     assert_eq!(super::model::whole_copies() - before, 0);
 }
 
+/// Starting again from the server: an object written in many properties while they were in
+/// flight is read whole once per pass, not once per property.
+#[test]
+fn writes_in_flight_read_each_object_once() {
+    let d = base();
+    let mut st = SimState::new(&d, None, 0, 0);
+    let mut doc = d.clone();
+    modify(&mut doc, Handle(0x100), |e| {
+        e.common.color = Color::Index(1);
+        e.common.layer = "A".into();
+        e.common.thickness = 2.0;
+    });
+    let o = st.take_outgoing(&doc, usize::MAX, usize::MAX).unwrap();
+    assert!(o.ops.len() >= 3, "{:?}", o.ops);
+    let calls = super::model::props_of_calls();
+    let dropped = st.take_dropped(&doc);
+    assert_eq!(super::model::props_of_calls() - calls, 1);
+    let mut again = SimState::new(&d, None, 0, 0);
+    let mut fresh = d.clone();
+    let calls = super::model::props_of_calls();
+    assert_eq!(again.reapply(dropped, &mut fresh), 0);
+    assert_eq!(super::model::props_of_calls() - calls, 1);
+    assert_eq!(canon(&fresh), canon(&doc));
+}
+
 /// The keys read the same before and after the changes go into the shared table, and a copy
 /// taken before keeps its own.
 #[test]

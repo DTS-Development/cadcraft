@@ -1340,14 +1340,21 @@ fn apply_block(doc: &mut Drawing, idx: &mut Idx, name: &str, w: &[(&str, Option<
 // ---------------------------------------------------------------------------------------------
 // Undo while edited together
 
-/// The value property `prop` of `item` has on `doc` (none: no such item or property). Order keys
-/// are not properties (see [`Idx`]).
-pub fn prop_value(doc: &Drawing, item: &Item, prop: &str) -> Option<Value> {
-    props_of(doc, item)?.remove(prop)
+#[cfg(test)]
+thread_local! {
+    static PROPS_OF_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread worked out all the properties of an item.
+#[cfg(test)]
+pub(crate) fn props_of_calls() -> usize {
+    PROPS_OF_CALLS.with(std::cell::Cell::get)
 }
 
 /// Every shared property of `item` in `doc`, `$` included; None when it is not there.
-fn props_of(doc: &Drawing, item: &Item) -> Option<Props> {
+pub(crate) fn props_of(doc: &Drawing, item: &Item) -> Option<Props> {
+    #[cfg(test)]
+    PROPS_OF_CALLS.with(|c| c.set(c.get() + 1));
     match item {
         Item::Head => Some(shared_header(doc).into_iter().filter_map(|(k, v)| Some((k.clone(), serde_json::to_value(v).ok()?))).collect()),
         Item::Draw => {
