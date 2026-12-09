@@ -157,7 +157,7 @@ impl SimState {
         if unchanged(&self.sent, doc) {
             return vec![];
         }
-        let mut idx = self.local_idx.clone();
+        let mut idx = self.local_idx.scratch();
         diff(&self.sent, &self.sent_idx, doc, &mut idx)
     }
 
@@ -237,7 +237,7 @@ impl SimState {
             return vec![];
         }
         self.changes += 1;
-        let mut idx = self.confirmed_idx.clone();
+        let mut idx = self.confirmed_idx.scratch();
         let mut ops = diff(doc, &self.local_idx, &self.confirmed, &mut idx);
         ops.retain(|r| items.contains(&r.item));
         apply(doc, &mut self.local_idx, &ops, &mut ApplyCx::default());
@@ -256,7 +256,7 @@ impl SimState {
             return Ok(vec![]);
         }
         // Nothing in flight: the sent view must be the confirmed one.
-        let mut idx = self.confirmed_idx.clone();
+        let mut idx = self.confirmed_idx.scratch();
         let fix = diff(&self.sent, &self.sent_idx, &self.confirmed, &mut idx);
         if fix.is_empty() {
             self.share_if_sent(doc);
@@ -342,7 +342,7 @@ impl SimState {
     /// What this editor has made that the server has not ordered (in flight and unsent), to be
     /// put back on a new drawing after a restart from the server.
     pub fn take_dropped(&self, doc: &Drawing) -> Dropped {
-        let mut idx = self.local_idx.clone();
+        let mut idx = self.local_idx.scratch();
         let ops = diff(&self.confirmed, &self.confirmed_idx, doc, &mut idx);
         let pending = self.client.pending();
         let sent: HashMap<(&Item, &str), &Option<Value>> = pending.iter().map(|r| ((&r.item, r.prop.as_str()), &r.val)).collect();

@@ -410,6 +410,9 @@ pub struct Idx {
     /// Changed (`Some`) and removed (`None`) keys over `base`.
     over: HashMap<Item, Option<String>>,
     len: usize,
+    /// A copy for one diff, thrown away after it: its changes never go into the table (that
+    /// would copy the whole table, shared with the copy it came from, to throw it away).
+    scratch: bool,
 }
 
 /// How many changes an [`Idx`] keeps over its shared table: a copy costs up to this many keys,
@@ -443,7 +446,12 @@ fn each_list(doc: &Drawing, f: &mut dyn FnMut(String, Vec<Item>)) {
 
 impl Idx {
     fn from_map(m: HashMap<Item, String>) -> Idx {
-        Idx { len: m.len(), base: Arc::new(m), over: HashMap::new() }
+        Idx { len: m.len(), base: Arc::new(m), over: HashMap::new(), scratch: false }
+    }
+
+    /// A copy to work a diff out on and throw away (see [`Idx::scratch`]).
+    pub fn scratch(&self) -> Idx {
+        Idx { scratch: true, ..self.clone() }
     }
 
     pub fn get(&self, i: &Item) -> Option<&str> {
@@ -480,7 +488,7 @@ impl Idx {
 
     /// Puts the changes into the table once there are many (copying it when it is shared).
     fn fold(&mut self) {
-        if self.over.len() <= FOLD_AT {
+        if self.scratch || self.over.len() <= FOLD_AT {
             return;
         }
         #[cfg(test)]

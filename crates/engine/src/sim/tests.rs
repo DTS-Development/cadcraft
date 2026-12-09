@@ -453,6 +453,22 @@ fn order_keys_are_not_copied_whole_for_each_edit() {
     assert_eq!(canon(a.st.confirmed()), canon(&a.doc));
 }
 
+/// Asking what is unsent works the keys out on a copy thrown away after: with more new objects
+/// than a copy keeps over the shared table, the whole table is still not copied for it.
+#[test]
+fn asking_what_is_unsent_does_not_copy_the_keys_whole() {
+    let d = base();
+    let st = SimState::new(&d, None, 0, 0);
+    let mut doc = d.clone();
+    for i in 0..5_000u64 {
+        doc.model.push(line(0x100_000 + i, (i % 100) as f64));
+    }
+    let before = super::model::whole_copies();
+    assert!(st.pending(&doc));
+    assert_eq!(st.unsent(&doc).len(), st.unsent(&doc).len());
+    assert_eq!(super::model::whole_copies() - before, 0);
+}
+
 /// The keys read the same before and after the changes go into the shared table, and a copy
 /// taken before keeps its own.
 #[test]
