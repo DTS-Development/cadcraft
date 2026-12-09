@@ -251,15 +251,17 @@ impl DocState {
                     return false;
                 }
                 let space = self.space.clone();
-                if let Some(store) = self.doc_in_place().space_mut(&space) {
-                    store.modify(h, |e| {
-                        if let cadcraft_doc::EntityKind::Viewport(x) = &mut e.kind {
-                            x.view_center = center;
-                            x.view_height = height;
-                            x.twist = twist;
-                        }
-                    });
-                }
+                self.in_place_for_view(|d| {
+                    if let Some(store) = d.space_mut(&space) {
+                        store.modify(h, |e| {
+                            if let cadcraft_doc::EntityKind::Viewport(x) = &mut e.kind {
+                                x.view_center = center;
+                                x.view_height = height;
+                                x.twist = twist;
+                            }
+                        });
+                    }
+                });
             }
             return true;
         }
@@ -285,14 +287,17 @@ impl DocState {
             self.keep_untiled_twist(v);
         }
     }
-    /// The drawing to change in place for a view (realtime pan and zoom, no revision). What sync
+    /// Changes the drawing in place for a view (realtime pan and zoom, no revision). What sync
     /// keeps about the drawing (a weak pointer) is let go first: held, it would move the drawing
     /// to a new address every frame, and every list keyed by that address would be made again.
-    fn doc_in_place(&mut self) -> &mut Drawing {
+    /// It is kept again after, the view only added.
+    fn in_place_for_view<R>(&mut self, f: impl FnOnce(&mut Drawing) -> R) -> R {
+        let edits = self.sim.as_ref().and_then(|sim| sim.forget_quiet(&self.doc));
+        let r = f(Arc::make_mut(&mut self.doc));
         if let Some(sim) = &self.sim {
-            sim.forget_quiet();
+            sim.viewed(&self.doc, edits);
         }
-        Arc::make_mut(&mut self.doc)
+        r
     }
     fn keep_untiled_twist(&mut self, v: View) {
         use cadcraft_doc::{VportConfig, VportTile};
@@ -304,12 +309,13 @@ impl DocState {
         if active.and_then(|c| c.tiles.first()).map_or(0.0, |t| t.twist) == twist {
             return;
         }
-        let d = self.doc_in_place();
-        d.vports.retain(|c| !c.is_active());
-        if twist != 0.0 {
-            let tile = VportTile { min: Vec2::ZERO, max: Vec2::new(1.0, 1.0), center: v.center, height: v.height, aspect: 1.0, twist };
-            d.vports.insert(0, VportConfig { name: VportConfig::ACTIVE.into(), tiles: vec![tile] });
-        }
+        self.in_place_for_view(|d| {
+            d.vports.retain(|c| !c.is_active());
+            if twist != 0.0 {
+                let tile = VportTile { min: Vec2::ZERO, max: Vec2::new(1.0, 1.0), center: v.center, height: v.height, aspect: 1.0, twist };
+                d.vports.insert(0, VportConfig { name: VportConfig::ACTIVE.into(), tiles: vec![tile] });
+            }
+        });
     }
     /// Set the view, recording view history. Returns false, changing nothing, when the view (or,
     /// in MSPACE, the viewport view it maps to) isn't finite with a positive height.

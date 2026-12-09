@@ -513,7 +513,8 @@ fn a_reset_does_not_put_back_my_ordered_bundle_over_later_edits() {
 
 /// Realtime pan and zoom in a layout's viewport change the drawing in place (no revision): what
 /// sync keeps about the drawing does not move it to a new address each frame (the lists drawn
-/// from it are keyed by that address), and is not kept past the change.
+/// from it are keyed by that address); what it worked out is kept again after (a view adds no
+/// edit).
 #[test]
 fn panning_in_a_viewport_keeps_the_drawing_where_it_is() {
     let mut n = Net::start(1);
@@ -534,9 +535,12 @@ fn panning_in_a_viewport_keeps_the_drawing_where_it_is() {
         v.center.x += f64::from(i);
         st.set_view_quiet(v);
         assert_eq!(Arc::as_ptr(&st.doc), at, "frame {i}");
-        assert_eq!((Arc::strong_count(&st.doc), Arc::weak_count(&st.doc)), (1, 0), "frame {i}");
-        // Asked every frame (the page's unsaved mark): the moved view is seen.
+        assert_eq!(Arc::strong_count(&st.doc), 1, "frame {i}");
+        // Asked every frame (the page's unsaved mark): the moved view is seen, from what was
+        // kept (the drawings are not compared every frame).
+        assert!(n.s[0].sim_kept(), "frame {i}");
         assert!(n.s[0].sim_unconfirmed(), "frame {i}");
+        assert!(!n.s[0].sim_unconfirmed_edits(), "frame {i}");
     }
     n.settle();
     assert!(!n.s[0].sim_unconfirmed());

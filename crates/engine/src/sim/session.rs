@@ -75,10 +75,22 @@ impl SimDoc {
         u
     }
 
-    /// Lets go of what is kept, before the drawing is changed in place (see
-    /// `DocState::doc_in_place`).
-    pub(crate) fn forget_quiet(&self) {
+    /// Lets go of what is kept, before `doc` is changed in place for a view (see
+    /// `DocState::in_place_for_view`). Returns what still holds after the change, for
+    /// [`SimDoc::viewed`]: a moved view adds no edit.
+    pub(crate) fn forget_quiet(&self, doc: &Arc<cadcraft_doc::Drawing>) -> Option<bool> {
+        let edits = self.kept(doc).map(|u| u.edits);
         self.quiet.borrow_mut().take();
+        edits
+    }
+
+    /// `doc` was changed in place for a view: what was kept (`edits`, from
+    /// [`SimDoc::forget_quiet`]) is kept again, the moved view unsent. So one who only watches
+    /// and pans does not compare the drawings every frame.
+    pub(crate) fn viewed(&self, doc: &Arc<cadcraft_doc::Drawing>, edits: Option<bool>) {
+        if let Some(edits) = edits {
+            self.keep(doc, Unsent { any: true, edits });
+        }
     }
 
     /// Whether nothing of `doc` is unsent.
@@ -370,6 +382,13 @@ impl Session {
     pub fn sim_unconfirmed_edits(&self) -> bool {
         let Ok(st) = self.state() else { return false };
         st.sim.as_ref().is_some_and(|sim| sim.state.inflight() || sim.unsent(st.drawing()).edits)
+    }
+
+    /// Whether what is unsent of the drawing is kept (not worked out again when asked).
+    #[cfg(test)]
+    pub(crate) fn sim_kept(&self) -> bool {
+        let Ok(st) = self.state() else { return false };
+        st.sim.as_ref().is_some_and(|sim| sim.kept(&st.doc).is_some())
     }
 
     /// Whether anything is in flight, waiting to go in, or unsent.
