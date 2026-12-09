@@ -250,8 +250,8 @@ impl DocState {
                 if !usable_view(&View { center, height, twist }) {
                     return false;
                 }
-                let doc = Arc::make_mut(&mut self.doc);
-                if let Some(store) = doc.space_mut(&self.space.clone()) {
+                let space = self.space.clone();
+                if let Some(store) = self.doc_in_place().space_mut(&space) {
                     store.modify(h, |e| {
                         if let cadcraft_doc::EntityKind::Viewport(x) = &mut e.kind {
                             x.view_center = center;
@@ -285,6 +285,15 @@ impl DocState {
             self.keep_untiled_twist(v);
         }
     }
+    /// The drawing to change in place for a view (realtime pan and zoom, no revision). What sync
+    /// keeps about the drawing (a weak pointer) is let go first: held, it would move the drawing
+    /// to a new address every frame, and every list keyed by that address would be made again.
+    fn doc_in_place(&mut self) -> &mut Drawing {
+        if let Some(sim) = &self.sim {
+            sim.forget_quiet();
+        }
+        Arc::make_mut(&mut self.doc)
+    }
     fn keep_untiled_twist(&mut self, v: View) {
         use cadcraft_doc::{VportConfig, VportTile};
         let twist = cadcraft_geom::norm_angle(v.twist);
@@ -295,7 +304,7 @@ impl DocState {
         if active.and_then(|c| c.tiles.first()).map_or(0.0, |t| t.twist) == twist {
             return;
         }
-        let d = Arc::make_mut(&mut self.doc);
+        let d = self.doc_in_place();
         d.vports.retain(|c| !c.is_active());
         if twist != 0.0 {
             let tile = VportTile { min: Vec2::ZERO, max: Vec2::new(1.0, 1.0), center: v.center, height: v.height, aspect: 1.0, twist };

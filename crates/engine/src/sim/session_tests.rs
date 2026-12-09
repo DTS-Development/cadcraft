@@ -510,3 +510,34 @@ fn a_reset_does_not_put_back_my_ordered_bundle_over_later_edits() {
     assert_eq!(color(&n.s[1], mine), cyan);
     assert_eq!(color(&n.s[1], L2), format!("{:?}", Color::from_aci(3)));
 }
+
+/// Realtime pan and zoom in a layout's viewport change the drawing in place (no revision): what
+/// sync keeps about the drawing does not move it to a new address each frame (the lists drawn
+/// from it are keyed by that address), and is not kept past the change.
+#[test]
+fn panning_in_a_viewport_keeps_the_drawing_where_it_is() {
+    let mut n = Net::start(1);
+    n.s[0].execute("layout.set", &json!({ "name": "Layout1" })).unwrap();
+    let r = n.s[0].execute("mview", &json!({ "p1": [20, 20], "p2": [220, 120] })).unwrap();
+    let vp = r["viewports"][0].as_str().unwrap().to_string();
+    n.s[0].execute("mspace", &json!({ "handle": vp })).unwrap();
+    n.settle();
+    assert!(!n.s[0].sim_unconfirmed());
+    // The first frame copies the drawing the last undo step holds; the frames after it change
+    // that copy.
+    let st = n.s[0].state_mut().unwrap();
+    st.set_view_quiet(st.view());
+    let at = Arc::as_ptr(&st.doc);
+    for i in 1..=3 {
+        let st = n.s[0].state_mut().unwrap();
+        let mut v = st.view();
+        v.center.x += f64::from(i);
+        st.set_view_quiet(v);
+        assert_eq!(Arc::as_ptr(&st.doc), at, "frame {i}");
+        assert_eq!((Arc::strong_count(&st.doc), Arc::weak_count(&st.doc)), (1, 0), "frame {i}");
+        // Asked every frame (the page's unsaved mark): the moved view is seen.
+        assert!(n.s[0].sim_unconfirmed(), "frame {i}");
+    }
+    n.settle();
+    assert!(!n.s[0].sim_unconfirmed());
+}

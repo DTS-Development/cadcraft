@@ -57,6 +57,12 @@ impl SimDoc {
         *self.quiet.borrow_mut() = Some((Arc::downgrade(doc), self.state.changes(), empty));
     }
 
+    /// Lets go of what is kept, before the drawing is changed in place (see
+    /// `DocState::doc_in_place`).
+    pub(crate) fn forget_quiet(&self) {
+        self.quiet.borrow_mut().take();
+    }
+
     /// Whether nothing of `doc` is unsent.
     fn nothing_unsent(&self, doc: &Arc<cadcraft_doc::Drawing>) -> bool {
         if let Some(empty) = self.kept(doc) {
