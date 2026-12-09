@@ -1534,6 +1534,5 @@ menu	View	视图
 	The drawing is out of step with the server and is being brought back in step.	图纸与服务器不一致，正在重新同步。
 	Edits of yours on objects someone else deleted were not kept: {n}.	在他人已删除的对象上未能保留的编辑：{n}。
 	An object was too large to share with the others, so your change to it was undone.	对象过大，无法与他人共享，您对它的修改已撤销。
-	The server did not accept your change to an object, so it was undone.	服务器未接受您对某个对象的修改，已撤销。
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	服务器正在发送更多对象编号。未作任何更改；请稍后再试
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	已移除在等待更多对象编号时创建的对象：{n}。请稍后再试。

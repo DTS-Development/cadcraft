@@ -1282,6 +1282,5 @@ menu	Modify	Modifikace
 	The drawing is out of step with the server and is being brought back in step.	Výkres se rozešel se serverem a znovu se synchronizuje.
 	Edits of yours on objects someone else deleted were not kept: {n}.	Nezachované úpravy objektů, které smazal někdo jiný: {n}.
 	An object was too large to share with the others, so your change to it was undone.	Objekt byl příliš velký na sdílení; vaše změna byla vrácena.
-	The server did not accept your change to an object, so it was undone.	Server nepřijal vaši změnu objektu; byla vrácena.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	další čísla objektů jsou na cestě ze serveru. Nic se nezměnilo; zkuste to za chvíli znovu
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Odebrané objekty vytvořené, zatímco byla další čísla objektů na cestě: {n}. Zkuste to za chvíli znovu.

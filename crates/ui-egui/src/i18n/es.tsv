@@ -1317,6 +1317,5 @@
 	The drawing is out of step with the server and is being brought back in step.	El dibujo no coincide con el servidor y se está volviendo a sincronizar.
 	Edits of yours on objects someone else deleted were not kept: {n}.	Cambios suyos en objetos que otra persona eliminó que no se conservaron: {n}.
 	An object was too large to share with the others, so your change to it was undone.	Un objeto era demasiado grande para compartirlo; su cambio en él se deshizo.
-	The server did not accept your change to an object, so it was undone.	El servidor no aceptó su cambio en un objeto; se deshizo.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	llegan más números de objeto del servidor. No se cambió nada; vuelva a intentarlo en un momento
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Se quitaron objetos creados mientras llegaban más números de objeto: {n}. Vuelva a intentarlo en un momento.

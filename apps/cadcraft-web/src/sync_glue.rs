@@ -46,6 +46,9 @@ const LEASE: u64 = 4096;
 const LEASE_MAX: u64 = 65_536;
 /// A bundle is cut near this size as JSON (the server refuses a change over 1 MiB).
 const MAX_BUNDLE_BYTES: usize = 960 * 1024;
+/// What the server takes in one change: JSON characters of its data and writes.
+const MAX_CHANGE_BYTES: usize = 1024 * 1024;
+const MAX_CHANGE_OPS: usize = 2_000;
 /// Wait before asking again after a refusal that may pass (`rate`, `store`); doubled each time.
 const LEASE_RETRY_MS: f64 = 3000.0;
 /// A lease starting at or below the numbers the drawing holds is asked for again this often.
@@ -453,21 +456,7 @@ impl SyncGlue {
         }
         let reason = m.get("reason").and_then(Value::as_str).unwrap_or("");
         let at = app.session.sim_rev();
-        let invalid = matches!(reason, "invalid" | "limit");
-        if invalid && app.session.sim_inflight_items() <= 1 {
-            // One thing alone cannot be cut smaller and would be refused for ever: it is not sent
-            // again but goes back to the server's state here, and the rest goes on.
-            if let Err(e) = app.session.sim_refuse() {
-                return self.resync(&e);
-            }
-            self.ops_cap = None;
-            let text = if reason == "limit" {
-                tl!("An object was too large to share with the others, so your change to it was undone.")
-            } else {
-                tl!("The server did not accept your change to an object, so it was undone.")
-            };
-            return self.note(text.into());
-        }
+        let items = app.session.sim_inflight_items();
         app.session.sim_fail();
         match reason {
             "stale" => {
@@ -483,11 +472,19 @@ impl SyncGlue {
                 self.viewer = true;
                 self.note(tl!("This drawing is view-only.").into());
             }
-            _ => {
-                // The same writes cut the same way would be refused for ever: smaller bundles.
-                if invalid {
-                    self.ops_cap = Some(len / 2);
+            "invalid" => {
+                // The same writes cut the same way would be refused for ever: smaller bundles,
+                // and when one thing alone is refused the server's state is taken again (it is
+                // also what a base ahead of the server gets).
+                if items <= 1 {
+                    return self.resync("a change is refused whatever its size");
                 }
+                self.ops_cap = Some(len / 2);
+                self.hold_until = self.now_ms + REFUSED_RETRY_MS;
+            }
+            _ => {
+                // `limit` here is the room or the server being full for now (a bundle too big
+                // for the server is never sent, see `flush`): the same bundle goes again later.
                 self.hold_until = self.now_ms + REFUSED_RETRY_MS;
             }
         }
@@ -625,12 +622,22 @@ impl SyncGlue {
         }
         if let Some(o) = out {
             self.last_seq = self.last_seq.max(o.seq);
+            let data = json!({ "v": 1, "ops": encode_ops(&o.ops) });
+            // Over what the server takes in one change (one thing alone can be): refused for
+            // ever, or the connection closed when far over. It is not sent but goes back to the
+            // server's state here (the drawing is quiet), and the rest goes on.
+            if o.ops.len() > MAX_CHANGE_OPS || data.to_string().len() > MAX_CHANGE_BYTES {
+                if let Err(e) = app.session.sim_refuse() {
+                    return self.resync(&e);
+                }
+                return self.note(tl!("An object was too large to share with the others, so your change to it was undone.").into());
+            }
             self.outbox.push(json!({
                 "type": "cadcraft:collab-changed",
                 "seq": o.seq,
                 "region": "doc",
                 "kind": "ops",
-                "data": { "v": 1, "ops": encode_ops(&o.ops) },
+                "data": data,
                 "baseRev": o.base,
             }));
         }

@@ -1426,6 +1426,5 @@ menu	View	عرض
 	The drawing is out of step with the server and is being brought back in step.	الرسم غير متوافق مع الخادم وتجري إعادة مزامنته.
 	Edits of yours on objects someone else deleted were not kept: {n}.	تعديلاتك على كائنات حذفها شخص آخر ولم يُحتفظ بها: {n}.
 	An object was too large to share with the others, so your change to it was undone.	كان أحد الكائنات أكبر من أن يُشارك، لذا تم التراجع عن تعديلك عليه.
-	The server did not accept your change to an object, so it was undone.	لم يقبل الخادم تعديلك على أحد الكائنات، لذا تم التراجع عنه.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	المزيد من أرقام الكائنات في الطريق من الخادم. لم يتغير شيء؛ أعد المحاولة بعد لحظات
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	أُزيلت كائنات أُنشئت بينما كانت أرقام كائنات إضافية في الطريق: {n}. أعد المحاولة بعد لحظات.

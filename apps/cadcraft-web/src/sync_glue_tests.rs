@@ -765,47 +765,75 @@ fn a_read_only_drawing_whose_edits_were_ordered_is_not_unsaved() {
     assert!(!a.with(|p| p.glue.dirty(&p.app, uid)), "the server has them");
 }
 
-/// One thing alone the server will not take (over its size limit): it is not sent again, it goes
-/// back to what the server has, and the rest goes on at once. The pages still agree, and undo
-/// still works.
+/// A `limit` refusal of one thing that fits is the room or the server being full for now: the
+/// edit stays and goes again later, the same.
 #[test]
-fn a_thing_refused_alone_goes_back_and_the_rest_is_sent() {
+fn a_thing_refused_for_a_full_room_is_sent_again_later() {
     let (mut server, mut a, mut b, _) = two();
-    let first = a.handles()[0].clone();
-    let before = a.shape();
     let had = a.handles();
-    // A new line: one thing, several writes (halving the writes per bundle never helps).
     a.line(5).unwrap();
     let made = a.handles().into_iter().find(|h| !had.contains(h)).unwrap();
     a.pump();
     let sent = a.sent("collab-changed");
     assert_eq!(sent.len(), 1);
-    assert!(sent[0]["data"]["ops"].as_array().unwrap().len() > 1);
     a.glue.outbox.clear();
-    // Edited meanwhile: a colour.
-    a.color(&first, 1).unwrap();
     a.msg(json!({ "type": "cadcraft:collab-reject", "seq": sent[0]["seq"], "reason": "limit" }));
     a.pump();
     assert!(a.sent("collab-resync").is_empty());
-    let next = a.sent("collab-changed");
-    assert_eq!(next.len(), 1, "the colour goes at once");
-    let ops = next[0]["data"]["ops"].to_string();
-    assert!(!ops.to_lowercase().contains(&made.to_lowercase()), "the refused thing is not sent again: {ops}");
-    assert!(!a.glue.notes.is_empty());
-    // The line is gone again (the server never had it).
-    assert!(!a.handles().contains(&made));
-    // Not sent again later either.
+    assert!(a.sent("collab-changed").is_empty(), "not again at once");
+    assert!(a.handles().contains(&made), "the line stays");
+    assert!(a.glue.notes.is_empty(), "{:?}", a.glue.notes);
+    a.pump_at(10_000.0);
+    let again = a.sent("collab-changed");
+    assert_eq!(again.len(), 1);
+    assert_eq!(again[0]["data"], sent[0]["data"]);
     server.settle(&mut [&mut a, &mut b]);
-    a.pump_at(60_000.0);
-    assert!(a.sent("collab-changed").is_empty());
     assert_eq!(a.shape(), b.shape());
-    // Undo takes back the colour, then the line step (already gone): the pages still agree.
+    assert!(b.handles().contains(&made));
+}
+
+/// One thing over what the server takes in one change is never sent: it goes back to what the
+/// server has, the person is told, and the rest goes on. The pages still agree, and undo still
+/// works.
+#[test]
+fn a_thing_too_large_for_the_server_is_not_sent_and_goes_back() {
+    let (mut server, mut a, mut b, _) = two();
+    let first = a.handles()[0].clone();
+    let before = a.shape();
+    let had = a.handles();
+    let vertices: Vec<Value> = (0..40_000).map(|i| json!([f64::from(i) * 0.123_456_789, f64::from(i % 7) * 1.987_654_321])).collect();
+    a.run("pline", json!({ "vertices": vertices })).unwrap();
+    let made = a.handles().into_iter().find(|h| !had.contains(h)).unwrap();
+    a.color(&first, 1).unwrap();
+    // The colour goes in a bundle of its own first (the polyline is over a bundle's size); the
+    // polyline is the next bundle, alone.
+    server.settle(&mut [&mut a, &mut b]);
+    assert!(a.glue.notes.iter().any(|n| n.contains("too large")), "{:?}", a.glue.notes);
+    assert!(!a.handles().contains(&made), "the polyline goes back (the server never had it)");
+    let log = server.log.iter().map(|c| c["data"].to_string()).collect::<String>().to_lowercase();
+    assert!(!log.contains(&format!("\"{}\"", made.to_lowercase())), "never sent");
+    assert_eq!(server.log.len(), 1, "the colour went");
+    assert_eq!(a.shape(), b.shape());
     for _ in 0..2 {
         a.run("undo", json!({})).unwrap();
         server.settle(&mut [&mut a, &mut b]);
     }
     assert_eq!(a.shape(), b.shape());
     assert_eq!(a.shape(), before);
+}
+
+/// An `invalid` refusal of one thing (a base ahead of the server, say) takes the server's state
+/// again.
+#[test]
+fn a_thing_refused_as_invalid_alone_resyncs() {
+    let (_, mut a, _, _) = two();
+    a.line(5).unwrap();
+    a.pump();
+    let sent = a.sent("collab-changed");
+    a.glue.outbox.clear();
+    a.msg(json!({ "type": "cadcraft:collab-reject", "seq": sent[0]["seq"], "reason": "invalid" }));
+    a.pump();
+    assert_eq!(a.sent("collab-resync").len(), 1);
 }
 
 /// What the glue tells the person is in the interface language: no Korean written into the code,

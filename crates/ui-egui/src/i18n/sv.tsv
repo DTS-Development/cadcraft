@@ -2231,6 +2231,5 @@ menu	Modify	Ändra
 	The drawing is out of step with the server and is being brought back in step.	Ritningen är ur synk med servern och synkas om.
 	Edits of yours on objects someone else deleted were not kept: {n}.	Dina ändringar på objekt som någon annan tagit bort behölls inte: {n}.
 	An object was too large to share with the others, so your change to it was undone.	Ett objekt var för stort för att delas, så din ändring av det ångrades.
-	The server did not accept your change to an object, so it was undone.	Servern godtog inte din ändring av ett objekt, så den ångrades.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	fler objektnummer är på väg från servern. Inget ändrades; försök igen om en stund
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Objekt som skapades medan fler objektnummer var på väg togs bort: {n}. Försök igen om en stund.

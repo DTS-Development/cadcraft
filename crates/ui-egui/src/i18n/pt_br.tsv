@@ -1508,6 +1508,5 @@ menu	View	Exibir
 	The drawing is out of step with the server and is being brought back in step.	O desenho está fora de sincronia com o servidor e está sendo sincronizado novamente.
 	Edits of yours on objects someone else deleted were not kept: {n}.	Edições suas em objetos que outra pessoa excluiu e que não foram mantidas: {n}.
 	An object was too large to share with the others, so your change to it was undone.	Um objeto era grande demais para ser compartilhado; sua alteração nele foi desfeita.
-	The server did not accept your change to an object, so it was undone.	O servidor não aceitou sua alteração em um objeto; ela foi desfeita.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	mais números de objeto estão vindo do servidor. Nada foi alterado; tente novamente em instantes
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Objetos criados enquanto mais números de objeto estavam chegando foram removidos: {n}. Tente novamente em instantes.

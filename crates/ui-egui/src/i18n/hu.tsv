@@ -1403,6 +1403,5 @@ menu	View	Nézet
 	The drawing is out of step with the server and is being brought back in step.	A rajz eltér a szervertől, az újraegyeztetés folyamatban.
 	Edits of yours on objects someone else deleted were not kept: {n}.	Meg nem tartott módosítások mások által törölt objektumokon: {n}.
 	An object was too large to share with the others, so your change to it was undone.	Egy objektum túl nagy volt a megosztáshoz, ezért a módosítását visszavontuk.
-	The server did not accept your change to an object, so it was undone.	A szerver nem fogadta el egy objektum módosítását, ezért visszavontuk.
 	more object numbers are on their way from the server. Nothing was changed; try again in a moment	további objektumszámok érkeznek a szervertől. Semmi sem változott; próbálja újra egy pillanat múlva
 	Objects made while more object numbers were on their way were removed: {n}. Try again in a moment.	Eltávolított objektumok, amelyek a további objektumszámok érkezése közben készültek: {n}. Próbálja újra egy pillanat múlva.
