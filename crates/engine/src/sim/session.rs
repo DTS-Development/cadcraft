@@ -35,26 +35,44 @@ enum Held {
 pub struct SimDoc {
     pub state: SimState,
     held: VecDeque<Held>,
-    /// Whether nothing was unsent, for the drawing (by pointer) and [`SimState::changes`] it was
-    /// worked out for: a quiet frame asks several times, and a read-only drawing with edits not
-    /// sent asks every frame (each answer compares the drawings).
-    quiet: RefCell<Option<(Weak<cadcraft_doc::Drawing>, u64, bool)>>,
+    /// What is unsent, for the drawing (by pointer) and [`SimState::changes`] it was worked out
+    /// for: a quiet frame asks several times, and a read-only drawing with edits not sent asks
+    /// every frame (each answer compares the drawings).
+    quiet: RefCell<Option<(Weak<cadcraft_doc::Drawing>, u64, Unsent)>>,
     /// Objects numbered outside the lease taken off the drawing unsent, not yet told.
     spare_dropped: usize,
     /// Records named too long to share whose changes were taken back, not yet told.
     long_dropped: usize,
 }
 
+/// What of a drawing is unsent: anything, and anything besides moved views.
+#[derive(Clone, Copy, Debug)]
+struct Unsent {
+    any: bool,
+    edits: bool,
+}
+
 impl SimDoc {
     /// What is kept about `doc`, if it is still about it.
-    fn kept(&self, doc: &Arc<cadcraft_doc::Drawing>) -> Option<bool> {
+    fn kept(&self, doc: &Arc<cadcraft_doc::Drawing>) -> Option<Unsent> {
         let q = self.quiet.borrow();
-        let (d, n, empty) = q.as_ref()?;
-        (*n == self.state.changes() && std::ptr::eq(d.as_ptr(), Arc::as_ptr(doc))).then_some(*empty)
+        let (d, n, u) = q.as_ref()?;
+        (*n == self.state.changes() && std::ptr::eq(d.as_ptr(), Arc::as_ptr(doc))).then_some(*u)
     }
 
-    fn keep(&self, doc: &Arc<cadcraft_doc::Drawing>, empty: bool) {
-        *self.quiet.borrow_mut() = Some((Arc::downgrade(doc), self.state.changes(), empty));
+    fn keep(&self, doc: &Arc<cadcraft_doc::Drawing>, u: Unsent) {
+        *self.quiet.borrow_mut() = Some((Arc::downgrade(doc), self.state.changes(), u));
+    }
+
+    /// What is unsent of `doc`, worked out once for it.
+    fn unsent(&self, doc: &Arc<cadcraft_doc::Drawing>) -> Unsent {
+        if let Some(u) = self.kept(doc) {
+            return u;
+        }
+        let regs = self.state.unsent(doc);
+        let u = Unsent { any: !regs.is_empty(), edits: regs.iter().any(|r| !super::model::view_write(doc, r)) };
+        self.keep(doc, u);
+        u
     }
 
     /// Lets go of what is kept, before the drawing is changed in place (see
@@ -65,12 +83,7 @@ impl SimDoc {
 
     /// Whether nothing of `doc` is unsent.
     fn nothing_unsent(&self, doc: &Arc<cadcraft_doc::Drawing>) -> bool {
-        if let Some(empty) = self.kept(doc) {
-            return empty;
-        }
-        let empty = self.state.unsent(doc).is_empty();
-        self.keep(doc, empty);
-        empty
+        !self.unsent(doc).any
     }
 }
 
@@ -197,7 +210,7 @@ impl Session {
         if !sim.held.is_empty() || st.doc.ids.overrun() {
             return None;
         }
-        if !sim.state.inflight() && sim.kept(&st.doc) == Some(true) {
+        if !sim.state.inflight() && sim.kept(&st.doc).is_some_and(|u| !u.any) {
             return None;
         }
         let out = sim.state.take_outgoing(&st.doc, max_bytes, max_ops);
@@ -213,7 +226,7 @@ impl Session {
         }
         // Nothing went and nothing is in flight: nothing is unsent.
         if out.is_none() && !sim.state.inflight() {
-            sim.keep(&st.doc, true);
+            sim.keep(&st.doc, Unsent { any: false, edits: false });
         }
         out
     }
@@ -350,6 +363,13 @@ impl Session {
     pub fn sim_unconfirmed(&self) -> bool {
         let Ok(st) = self.state() else { return false };
         st.sim.as_ref().is_some_and(|sim| sim.state.inflight() || !sim.nothing_unsent(st.drawing()))
+    }
+
+    /// As [`Session::sim_unconfirmed`], leaving out moved views (a viewport's pan and zoom, the
+    /// model view's turn): what one who only watches has is never sent and is nothing to save.
+    pub fn sim_unconfirmed_edits(&self) -> bool {
+        let Ok(st) = self.state() else { return false };
+        st.sim.as_ref().is_some_and(|sim| sim.state.inflight() || sim.unsent(st.drawing()).edits)
     }
 
     /// Whether anything is in flight, waiting to go in, or unsent.

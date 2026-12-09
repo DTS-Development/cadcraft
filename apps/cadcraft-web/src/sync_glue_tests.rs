@@ -715,6 +715,44 @@ fn the_saved_copy_reopens_as_the_same_drawing() {
     assert_eq!(c.shape(), b.shape());
 }
 
+/// One who only watches moves the view inside a viewport: nothing to save, edited together or
+/// not (the page shows "unsaved" from this).
+#[test]
+fn a_read_only_page_moving_a_viewport_view_is_not_unsaved() {
+    let mut server = Server::new();
+    let (mut a, mut v) = (Page::new(), Page::new());
+    a.open(&base(), true, false);
+    a.state(0);
+    v.open(&base(), true, true);
+    v.state(0);
+    server.settle(&mut [&mut a, &mut v]);
+    a.run("layout.set", json!({ "name": "Layout1" })).unwrap();
+    let r = a.run("mview", json!({ "p1": [20, 20], "p2": [220, 120] })).unwrap();
+    let vp = r["viewports"][0].as_str().unwrap().to_string();
+    server.settle(&mut [&mut a, &mut v]);
+    assert!(v.app.session.sim_on());
+    let (bytes, _) = a.with(|p| p.glue.snapshot(&p.app)).unwrap();
+    let mut w = Page::new();
+    w.open(&bytes, false, true);
+    for p in [&mut v, &mut w] {
+        assert!(p.read_only());
+        let uid = p.app.session.state().unwrap().uid;
+        p.run("layout.set", json!({ "name": "Layout1" })).unwrap();
+        p.run("mspace", json!({ "handle": &vp })).unwrap();
+        for i in 1..=3 {
+            p.with(|p| {
+                let st = p.app.session.state_mut().unwrap();
+                let mut view = st.view();
+                view.center.x += f64::from(i);
+                view.height *= 1.5;
+                st.set_view_quiet(view);
+            });
+            p.pump();
+            assert!(!p.with(|p| p.glue.dirty(&p.app, uid)), "frame {i}");
+        }
+    }
+}
+
 #[test]
 fn a_read_only_drawing_with_my_edits_not_ordered_is_reported_unsaved() {
     let (mut server, mut a, mut b, _) = two();

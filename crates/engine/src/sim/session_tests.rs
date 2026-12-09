@@ -542,6 +542,38 @@ fn panning_in_a_viewport_keeps_the_drawing_where_it_is() {
     assert!(!n.s[0].sim_unconfirmed());
 }
 
+/// Moving the view inside a viewport (or turning the model view) is not an edit of mine waiting
+/// to be ordered: one who only watches never sends it.
+#[test]
+fn a_moved_view_is_not_an_edit_waiting() {
+    let mut n = Net::start(1);
+    n.s[0].execute("layout.set", &json!({ "name": "Layout1" })).unwrap();
+    let r = n.s[0].execute("mview", &json!({ "p1": [20, 20], "p2": [220, 120] })).unwrap();
+    let vp = r["viewports"][0].as_str().unwrap().to_string();
+    n.s[0].execute("mspace", &json!({ "handle": vp })).unwrap();
+    n.settle();
+    let st = n.s[0].state_mut().unwrap();
+    let mut v = st.view();
+    v.center.x += 5.0;
+    v.height *= 2.0;
+    st.set_view_quiet(v);
+    assert!(n.s[0].sim_unconfirmed(), "the viewport's view did change");
+    assert!(!n.s[0].sim_unconfirmed_edits());
+    // In model space, a turned view goes into the active viewport record.
+    n.s[0].execute("pspace", &json!({})).unwrap();
+    n.s[0].execute("layout.set", &json!({ "name": "Model" })).unwrap();
+    let st = n.s[0].state_mut().unwrap();
+    let mut v = st.view();
+    v.twist = 0.5;
+    st.set_view_quiet(v);
+    assert!(n.s[0].doc().unwrap().vports.iter().any(|c| c.is_active()));
+    assert!(!n.s[0].sim_unconfirmed_edits());
+    // An edit is.
+    let h = Handle(L1).hex();
+    n.s[0].execute("properties.set", &json!({ "handles": [h], "color": 3 })).unwrap();
+    assert!(n.s[0].sim_unconfirmed_edits());
+}
+
 /// The dimensions of `d`: handle and shared properties.
 fn dims(d: &Drawing) -> Vec<(u64, Option<Map<String, Value>>)> {
     d.model.iter().filter(|e| matches!(e.kind, EntityKind::Dimension(_))).map(|e| (e.handle.0, model::props_of(d, &Item::Ent(e.handle.0)))).collect()

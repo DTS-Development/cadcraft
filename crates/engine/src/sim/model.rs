@@ -382,6 +382,19 @@ fn fix_dim_props(dm: &cadcraft_doc::Dimension, m: &mut Props) {
     }
 }
 
+/// Whether `r` only moves a view: pan, zoom or turn inside a viewport, or the model view's turn
+/// kept in the `*Active` viewport record.
+pub(crate) fn view_write(doc: &Drawing, r: &Reg) -> bool {
+    match &r.item {
+        Item::Ent(h) => {
+            matches!(r.prop.as_str(), "k.viewCenter" | "k.viewHeight" | "k.twist")
+                && doc.entity(Handle(*h)).is_some_and(|e| matches!(e.kind, EntityKind::Viewport(_)))
+        }
+        Item::Rec(Tab::Vport, n) => n.eq_ignore_ascii_case(VportConfig::ACTIVE),
+        _ => false,
+    }
+}
+
 fn exists_val(c: &Cont, t: &str) -> Value {
     serde_json::json!({ "c": c.key(), "t": t })
 }
