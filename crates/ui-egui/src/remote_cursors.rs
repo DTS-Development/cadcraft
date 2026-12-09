@@ -134,9 +134,14 @@ impl Remote {
 
     /// The list the parent sent; ignored unless the drawing was opened with `cursors`.
     pub fn receive(&mut self, m: &Value) {
+        // The same list again (another person's place changed, or theirs did not) keeps the
+        // version: what the canvas worked out from the list is not made again.
         if self.enabled {
-            self.list = parse(m);
-            self.version += 1;
+            let list = parse(m);
+            if list != self.list {
+                self.list = list;
+                self.version += 1;
+            }
         }
     }
 
@@ -236,6 +241,19 @@ mod tests {
         let mut back = sel.clone();
         back.reverse();
         assert!(r.outgoing(Some(&back)).is_none());
+    }
+
+    #[test]
+    fn the_same_list_again_keeps_the_version() {
+        let m = json!({ "cursors": [{ "conn": 1, "name": "A", "color": "#ff0000", "role": "edit", "region": "doc", "pos": { "handles": ["2A"] } }] });
+        let mut r = Remote::default();
+        r.opened(true);
+        r.receive(&m);
+        let v = r.version();
+        r.receive(&m);
+        assert_eq!(r.version(), v);
+        r.receive(&json!({ "cursors": [] }));
+        assert_ne!(r.version(), v);
     }
 
     #[test]
