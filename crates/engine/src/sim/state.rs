@@ -387,11 +387,12 @@ impl SimState {
 /// and back, a few units in the last place off (1e-14 on 45°); an edit moves them far more.
 const NEAR: f64 = 1e-9;
 
-/// Whether `a` and `b` are the same value, numbers within [`NEAR`] (see there).
-fn near(a: Option<&Value>, b: Option<&Value>) -> bool {
+/// Whether `a` and `b` are the same value, real numbers within [`NEAR`] (see there).
+pub(super) fn near(a: Option<&Value>, b: Option<&Value>) -> bool {
     match (a, b) {
+        // Whole numbers (counts, flags) only when equal: the drift is in real ones.
         (Some(Value::Number(x)), Some(Value::Number(y))) => match (x.as_f64(), y.as_f64()) {
-            (Some(x), Some(y)) => (x - y).abs() <= NEAR * x.abs().max(y.abs()).max(1.0),
+            (Some(fx), Some(fy)) if x.is_f64() || y.is_f64() => (fx - fy).abs() <= NEAR * fx.abs().max(fy.abs()).max(1.0),
             _ => x == y,
         },
         (Some(Value::Array(x)), Some(Value::Array(y))) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| near(Some(x), Some(y))),

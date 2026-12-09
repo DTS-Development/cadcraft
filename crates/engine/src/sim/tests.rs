@@ -570,3 +570,18 @@ fn a_write_in_flight_goes_back_over_an_angle_read_from_a_file() {
     assert_eq!(again.reapply(dropped, &mut fresh), 0);
     assert_eq!(start(&fresh), 0.5);
 }
+
+/// Only real numbers may be a few units in the last place apart: whole numbers (counts, flags,
+/// numbers of things) are the same only when equal, however big.
+#[test]
+fn whole_numbers_are_near_only_when_equal() {
+    use serde_json::json;
+    let near = |a: Value, b: Value| super::state::near(Some(&a), Some(&b));
+    assert!(near(json!(0.1), json!(0.100_000_000_000_000_02)));
+    assert!(near(json!(4_294_967_296.0), json!(4_294_967_297.0)));
+    assert!(!near(json!(4_294_967_296_u64), json!(4_294_967_297_u64)));
+    assert!(!near(json!(-4_294_967_296_i64), json!(-4_294_967_297_i64)));
+    assert!(near(json!(7_u64), json!(7_u64)));
+    assert!(near(json!([1.0, 2]), json!([1.000_000_000_000_000_2, 2])));
+    assert!(!near(json!([1.0, 5_000_000_000_u64]), json!([1.0, 5_000_000_001_u64])));
+}
