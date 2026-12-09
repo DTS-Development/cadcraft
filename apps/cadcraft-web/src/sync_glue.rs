@@ -46,7 +46,7 @@ const LEASE: u64 = 4096;
 const LEASE_MAX: u64 = 65_536;
 /// A bundle is cut near this size as JSON (the server refuses a change over 1 MiB).
 const MAX_BUNDLE_BYTES: usize = 960 * 1024;
-/// What the server takes in one change: JSON characters of its data and writes.
+/// What the server takes in one change: JSON characters (UTF-16 units) of its data, and writes.
 const MAX_CHANGE_BYTES: usize = 1024 * 1024;
 const MAX_CHANGE_OPS: usize = 2_000;
 /// Wait before asking again after a refusal that may pass (`rate`, `store`); doubled each time.
@@ -630,7 +630,10 @@ impl SyncGlue {
             // Over what the server takes in one change (one thing alone can be): refused for
             // ever, or the connection closed when far over. It is not sent but goes back to the
             // server's state here (the drawing is quiet), and the rest goes on.
-            if o.ops.len() > MAX_CHANGE_OPS || data.to_string().len() > MAX_CHANGE_BYTES {
+            // The server measures JavaScript string units (UTF-16): never more than UTF-8 bytes,
+            // so counted only when the bytes are over.
+            let over = |s: String| s.len() > MAX_CHANGE_BYTES && s.encode_utf16().count() > MAX_CHANGE_BYTES;
+            if o.ops.len() > MAX_CHANGE_OPS || over(data.to_string()) {
                 if let Err(e) = app.session.sim_refuse() {
                     return self.resync(&e);
                 }

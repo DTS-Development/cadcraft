@@ -822,6 +822,22 @@ fn a_thing_too_large_for_the_server_is_not_sent_and_goes_back() {
     assert_eq!(a.shape(), before);
 }
 
+/// The server counts a change's size in JavaScript string units (UTF-16), not bytes: Korean text
+/// three bytes a letter in UTF-8 but one unit there is sent while it fits.
+#[test]
+fn korean_text_over_the_size_in_bytes_but_not_in_letters_is_sent() {
+    let (mut server, mut a, mut b, _) = two();
+    let text = "가".repeat(400_000);
+    assert!(text.len() > 1024 * 1024 && text.encode_utf16().count() < 512 * 1024);
+    let had = a.handles();
+    a.run("mtext", json!({ "at": [0, 0], "text": text })).unwrap();
+    let made = a.handles().into_iter().find(|h| !had.contains(h)).unwrap();
+    server.settle(&mut [&mut a, &mut b]);
+    assert!(!a.glue.notes.iter().any(|n| n.contains("too large")), "{:?}", a.glue.notes);
+    assert!(b.handles().contains(&made));
+    assert_eq!(a.shape(), b.shape());
+}
+
 /// An `invalid` refusal of one thing (a base ahead of the server, say) takes the server's state
 /// again.
 #[test]
