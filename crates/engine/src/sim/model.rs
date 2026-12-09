@@ -1332,13 +1332,13 @@ fn apply_block(doc: &mut Drawing, idx: &mut Idx, name: &str, w: &[(&str, Option<
 // ---------------------------------------------------------------------------------------------
 // Undo while edited together
 
-/// Every shared property of `item` in `doc`, `$` included; None when it is not there.
 /// The value property `prop` of `item` has on `doc` (none: no such item or property). Order keys
 /// are not properties (see [`Idx`]).
 pub fn prop_value(doc: &Drawing, item: &Item, prop: &str) -> Option<Value> {
     props_of(doc, item)?.remove(prop)
 }
 
+/// Every shared property of `item` in `doc`, `$` included; None when it is not there.
 fn props_of(doc: &Drawing, item: &Item) -> Option<Props> {
     match item {
         Item::Head => Some(shared_header(doc).into_iter().filter_map(|(k, v)| Some((k.clone(), serde_json::to_value(v).ok()?))).collect()),
