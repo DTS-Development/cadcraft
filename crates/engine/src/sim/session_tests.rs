@@ -618,3 +618,61 @@ fn one_who_joins_from_the_saved_file_draws_a_moved_dimension_like_the_rest() {
     assert_eq!(block(&n.s[1], 0x133), None);
     assert_eq!(dims(n.s[0].doc().unwrap()), dims(n.s[1].doc().unwrap()));
 }
+
+/// Dimensions of `s`'s drawing that use `style` (any case) and still draw the block they were
+/// read with.
+fn linked_dims(s: &Session, style: &str) -> Vec<u64> {
+    let d = s.doc().unwrap();
+    let mut out: Vec<u64> = std::iter::once(&d.model)
+        .chain(d.layouts.iter().map(|l| &l.entities))
+        .flat_map(|st| st.iter())
+        .filter_map(|e| match &e.kind {
+            EntityKind::Dimension(dm) if dm.block.is_some() && dm.style.eq_ignore_ascii_case(style) => Some(e.handle.0),
+            _ => None,
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+#[test]
+fn a_changed_dimension_or_text_style_redraws_its_dimensions_for_everyone() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/apartment.dxf");
+    let d = cadcraft_io::read_dxf(&std::fs::read(path).unwrap()).unwrap();
+    let mut n = Net { s: vec![editor(d, None, 0, 0x10000)], rev: 0, inbox: vec![VecDeque::new()] };
+    // B joins from the room's saved file: both hold the blocks the dimensions were read with.
+    let (snap, meta, rev) = n.s[0].sim_snapshot().unwrap();
+    let back = cadcraft_io::read_dxf(cadcraft_io::write_dxf(&snap).as_bytes()).unwrap();
+    let mut b = Session::empty();
+    b.open_drawing(back, "shared", None);
+    b.sim_enable(Some(&meta), rev, 0, None).unwrap();
+    n.s.push(b);
+    n.inbox.push(VecDeque::new());
+    let doc = n.s[0].doc().unwrap();
+    let style = doc
+        .model
+        .iter()
+        .find_map(|e| match &e.kind {
+            EntityKind::Dimension(dm) if dm.block.is_some() => Some(dm.style.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let text = doc.dim_style(&style).map(|st| st.text_style.clone()).unwrap();
+    assert!(!linked_dims(&n.s[0], &style).is_empty());
+    assert_eq!(linked_dims(&n.s[0], &style), linked_dims(&n.s[1], &style));
+    // B changes the arrows of the style: every dimension with it is drawn again, on A too.
+    n.s[1].execute("dimstyle", &json!({ "name": style, "DIMASZ": 7.5, "current": false })).unwrap();
+    n.settle();
+    assert_eq!(linked_dims(&n.s[1], &style), Vec::<u64>::new());
+    assert_eq!(linked_dims(&n.s[0], &style), Vec::<u64>::new());
+    assert_eq!(dims(n.s[0].doc().unwrap()), dims(n.s[1].doc().unwrap()));
+    // A and B start again from the file, and A changes the text style the dimensions use.
+    let d = cadcraft_io::read_dxf(&std::fs::read(path).unwrap()).unwrap();
+    let mut n =
+        Net { s: vec![editor(d.clone(), None, 0, 0x10000), editor(d, None, 0, 0x20000)], rev: 0, inbox: vec![VecDeque::new(), VecDeque::new()] };
+    assert!(!linked_dims(&n.s[1], &style).is_empty());
+    n.s[0].execute("style", &json!({ "name": text, "widthFactor": 1.7, "current": false })).unwrap();
+    n.settle();
+    assert_eq!(linked_dims(&n.s[0], &style), Vec::<u64>::new());
+    assert_eq!(linked_dims(&n.s[1], &style), Vec::<u64>::new());
+}

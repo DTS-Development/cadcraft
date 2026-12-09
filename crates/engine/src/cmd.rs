@@ -42,7 +42,7 @@ pub use dimstyle_cli::usable_dim_style_name;
 pub use draw2::breakline::BreaklineOptions;
 pub use props::MatchProps;
 pub(crate) use props::UNIT_RANGES;
-pub(crate) use props::{current_color_value, set_current_color_value};
+pub(crate) use props::{current_color_value, dim_text_style, regen_dims, set_current_color_value};
 mod qselect;
 mod selecttools;
 mod settings;

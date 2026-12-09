@@ -1039,6 +1039,8 @@ fn last_writes(ch: &Changes) -> Vec<(&str, Option<&Value>)> {
 /// Puts `ops` (in server order) into `doc`, whose keys are `idx`.
 pub fn apply(doc: &mut Drawing, idx: &mut Idx, ops: &[Reg], cx: &mut ApplyCx) {
     let mut touched: HashSet<Cont> = HashSet::new();
+    // Dimension and text styles written: the dimensions that use them are drawn again.
+    let (mut dim_styles, mut text_styles) = (HashSet::new(), HashSet::new());
     for (item, ch) in group(ops) {
         let mut w = last_writes(&ch);
         if let Some(skip) = cx.skip {
@@ -1086,16 +1088,38 @@ pub fn apply(doc: &mut Drawing, idx: &mut Idx, ops: &[Reg], cx: &mut ApplyCx) {
             Item::Rec(Tab::Block, name) => apply_block(doc, idx, name, &w, cx),
             Item::Rec(t, name) => {
                 let t = *t;
+                match t {
+                    Tab::DimStyle => _ = dim_styles.insert(name.clone()),
+                    Tab::TextStyle => _ = text_styles.insert(name.clone()),
+                    _ => {}
+                }
                 with_list!(t, v = [&mut] doc => apply_list(t, v, name, &w, idx, cx), ());
             }
         }
     }
+    redraw_styled_dims(doc, &dim_styles, &text_styles);
     // Lists that took many moves are put in key order at once.
     for c in touched {
         if let Some(s) = store_mut(doc, &c) {
             sort_store(s, idx);
         }
     }
+}
+
+/// Dimensions using dimension style or text style (lower-case names) that another editor changed
+/// drop the block they were read with, as the editor who changed the style did (`regen_dims`):
+/// the block is not shared, so the change alone says they draw from their points again.
+fn redraw_styled_dims(doc: &mut Drawing, dim_styles: &HashSet<String>, text_styles: &HashSet<String>) {
+    if dim_styles.is_empty() && text_styles.is_empty() {
+        return;
+    }
+    let text_style_of: HashMap<String, String> = doc.dim_styles.iter().map(|st| (st.name.to_ascii_lowercase(), st.text_style.clone())).collect();
+    let uses = |dm: &cadcraft_doc::Dimension| {
+        dim_styles.contains(&dm.style.to_ascii_lowercase())
+            || (!text_styles.is_empty() && text_styles.contains(&crate::cmd::dim_text_style(dm, &text_style_of).to_ascii_lowercase()))
+    };
+    // Only entities that are there are looked at, so this does not fail.
+    let _ = crate::cmd::regen_dims(doc, uses);
 }
 
 fn val_of<'a>(w: &[(&str, Option<&'a Value>)], p: &str) -> Option<Option<&'a Value>> {
