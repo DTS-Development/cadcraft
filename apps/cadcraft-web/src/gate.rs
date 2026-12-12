@@ -1,16 +1,39 @@
 //! The PPM build's host rules that need no browser: which parent page is trusted, which drawings
-//! and open options are taken, and how the host's policy is read. Kept apart from `ppm_host.rs`
-//! so `cargo test` covers them on the desktop.
+//! and open options are taken, how the host's policy is read, and the interface language and
+//! fallback fonts the page's `?lang=` starts it with. Kept apart from `ppm_host.rs` so
+//! `cargo test` covers them on the desktop.
 #![cfg_attr(not(feature = "ppm-host"), allow(dead_code))]
 
+/// The primary language subtag of the framing page's `?lang=` value (`en-US` → `en`).
+fn primary_language(lang: Option<&str>) -> Option<&str> {
+    lang.and_then(|l| l.trim().split(['-', '_']).next())
+}
+
 /// The interface language of the PPM build, from the framing page's `?lang=` value: English for
-/// `en` (or an `en-…` tag), Korean otherwise, whatever the browser or the saved preferences say.
-/// Only these two: the build embeds no font for the other CJK interfaces, and has no Japanese
-/// catalog.
+/// `en` and `ja` (or an `en-…` / `ja-…` tag), Korean otherwise, whatever the browser or the saved
+/// preferences say. Only these two: the build has no Japanese catalog, and English reads better
+/// than Korean for a page in Japanese.
 pub fn host_language(lang: Option<&str>) -> cadcraft_ui_egui::i18n::Preference {
     use cadcraft_ui_egui::i18n::Preference;
-    let primary = lang.and_then(|l| l.trim().split(['-', '_']).next());
-    if primary.is_some_and(|l| l.eq_ignore_ascii_case("en")) { Preference::English } else { Preference::Korean }
+    if primary_language(lang).is_some_and(|l| l.eq_ignore_ascii_case("en") || l.eq_ignore_ascii_case("ja")) {
+        Preference::English
+    } else {
+        Preference::Korean
+    }
+}
+
+/// FONTFALLBACK the PPM build starts with, from the framing page's `?lang=` value: the faces tried
+/// first for characters a text's font lacks. Kanji and kana come from BIZ UDPGothic and Hangul
+/// from NanumGothic whatever the order (neither face has the other's script); the order decides
+/// only the characters both have, such as ※ → ×. A page in Japanese (`ja`) puts the Japanese face
+/// first, so they match the kanji and kana around them; any other page puts the Korean face
+/// first, so they match the Hangul.
+pub fn host_fallback_fonts(lang: Option<&str>) -> &'static str {
+    if primary_language(lang).is_some_and(|l| l.eq_ignore_ascii_case("ja")) {
+        "BIZ UDPGothic, NanumGothic"
+    } else {
+        "NanumGothic, BIZ UDPGothic"
+    }
 }
 
 /// Whether the page leaves the About dialog out: only `?about=off` (also `0`, `false`, `no`) does.
@@ -240,13 +263,38 @@ mod tests {
     }
 
     #[test]
-    fn the_page_picks_english_and_anything_else_stays_korean() {
+    fn the_page_picks_english_for_en_and_ja_and_anything_else_stays_korean() {
         use cadcraft_ui_egui::i18n::Preference;
-        for en in ["en", "EN", "en-US", "en_GB", " en "] {
+        for en in ["en", "EN", "en-US", "en_GB", " en ", "ja", "JA", "ja-JP"] {
             assert_eq!(host_language(Some(en)), Preference::English, "{en:?}");
         }
-        for other in [None, Some(""), Some("ko"), Some("ja"), Some("zh"), Some("auto"), Some("english"), Some("xx")] {
+        for other in [None, Some(""), Some("ko"), Some("zh"), Some("auto"), Some("english"), Some("japanese"), Some("xx")] {
             assert_eq!(host_language(other), Preference::Korean, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_japanese_page_tries_the_japanese_face_first_and_any_other_page_the_korean_one() {
+        for ja in ["ja", "JA", "ja-JP", " ja "] {
+            assert_eq!(host_fallback_fonts(Some(ja)), "BIZ UDPGothic, NanumGothic", "{ja:?}");
+        }
+        for other in [None, Some(""), Some("ko"), Some("en"), Some("en-US"), Some("zh"), Some("japanese")] {
+            assert_eq!(host_fallback_fonts(other), "NanumGothic, BIZ UDPGothic", "{other:?}");
+        }
+        // With the font set (CRAFT_FONTS_DIR) both names reach an embedded face: the first one has
+        // the symbols ※ → ×, and between them they cover Hangul, kana and kanji.
+        if cadcraft_fonts::CRAFT_FONTS.is_empty() {
+            return;
+        }
+        for (lang, first_has) in [(None, '가'), (Some("ja"), 'あ')] {
+            let faces: Vec<_> = host_fallback_fonts(lang)
+                .split(", ")
+                .map(|n| cadcraft_fonts::ttf::find(n).unwrap_or_else(|| panic!("{n} is not found")))
+                .collect();
+            assert!(faces[0].has_glyph(first_has) && faces[0].has_glyph('※'), "{lang:?}");
+            for c in ['가', 'あ', 'ｶ', '漢'] {
+                assert!(faces.iter().any(|f| f.has_glyph(c)), "{lang:?}: {c}");
+            }
         }
     }
 
