@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PPM 포크 웹 빌드: 한글 글꼴(NanumGothic, OFL-1.1)을 넣어 dist/web 을 만든다.
-# 이 글꼴, 한글 글꼴 세트(나눔명조, 나눔고딕코딩, Black Han Sans, Pretendard)와 Office 호환 글꼴(Carlito, Caladea, Liberation)만 들어간다(업스트림 릴리스에 있던 다른 글꼴은 빠진다).
+# 이 글꼴, 한글 글꼴 세트(나눔명조, 나눔고딕코딩, Black Han Sans, Pretendard), 일본어 대체 글꼴(BIZ UDPGothic Regular)과 Office 호환 글꼴(Carlito, Caladea, Liberation)만 들어간다(업스트림 릴리스에 있던 다른 글꼴은 빠진다).
 # CRAFT_FONTS_EMBED=base 를 주면 기본 글꼴(NanumGothic Regular · Bold, 세트에 있으면 BIZ UDPGothic Regular)만 wasm 에 넣고 나머지 세트는 뺀다: wasm 이 수십 MB 줄어 처음 받는 시간이 짧아진다.
 #   뺀 글꼴은 dist/web/fonts 에 파일로 두고, 도면이 그 글꼴을 쓸 때 앱이 받아 온 뒤 글자를 다시 그린다(받기 전과 못 받았을 때는 대체 글꼴로 그린다).
 #   무엇을 뺄지는 manifest.txt 에서 정해진다(crates/fonts/build.rs): 세트에 글꼴을 더하면 그 글꼴도 받아 오는 글꼴이 된다.
@@ -25,7 +25,7 @@ esac
 mkdir -p "$root/dist/web/licenses"
 cp "$root/ppm/fonts-ko/fonts/nanum-gothic/OFL.txt" "$root/dist/web/licenses/NanumGothic-OFL.txt"
 # Office 호환 글꼴(Carlito, Caladea, Liberation): 글꼴마다 자기 라이선스(Caladea만 Apache-2.0)가 함께 간다.
-for dir in carlito caladea liberation-sans liberation-serif liberation-mono nanum-myeongjo nanum-gothic-coding black-han-sans pretendard; do
+for dir in carlito caladea liberation-sans liberation-serif liberation-mono nanum-myeongjo nanum-gothic-coding black-han-sans pretendard biz-udpgothic; do
   for lic in "$root/ppm/fonts-ko/fonts/$dir/OFL.txt" "$root/ppm/fonts-ko/fonts/$dir/LICENSE.txt" "$root/ppm/fonts-ko/fonts/$dir/LICENSE"; do
     [ -f "$lic" ] && cp "$lic" "$root/dist/web/licenses/$dir-$(basename "$lic")"
   done
