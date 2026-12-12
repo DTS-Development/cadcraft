@@ -263,12 +263,15 @@ mod web {
                         {
                             log::warn!("panel layout was not restored: {error}");
                         }
-                        // The PPM build is Korean, or English when the framing page asks (`?lang=en`),
-                        // whatever the browser or the saved preferences say.
+                        // The PPM build is Korean, or English when the framing page asks (`?lang=en`, also
+                        // `ja`: there is no Japanese catalog), whatever the browser or the saved preferences say.
                         #[cfg(feature = "ppm-host")]
                         {
                             let lang = web_sys::UrlSearchParams::new_with_str(&query()).ok().and_then(|p| p.get("lang"));
                             app.ui.interface_language = crate::gate::host_language(lang.as_deref());
+                            // FONTFALLBACK starts with the face of the page's language first (see
+                            // `host_fallback_fonts`): the symbols a drawing's font lacks match its script.
+                            cadcraft_fonts::ttf::set_fallback_fonts(crate::gate::host_fallback_fonts(lang.as_deref()));
                             // `?about=off`: no About entry, Help button or dialog (see `about_hidden`).
                             let about = web_sys::UrlSearchParams::new_with_str(&query()).ok().and_then(|p| p.get("about"));
                             app.ui.about_hidden = crate::gate::about_hidden(about.as_deref());
