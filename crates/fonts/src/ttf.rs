@@ -316,6 +316,27 @@ struct Fallback {
     places: Vec<usize>,
     /// Character → index in `faces` (None: nothing covers it).
     by_char: HashMap<char, Option<usize>>,
+    /// Character → the first FONTFALLBACK / FONTALT face that has it (None: none of them does),
+    /// answered for the settings of generation `listed_for` ([`fallback_for`]).
+    listed: HashMap<char, Option<Face>>,
+    listed_for: Option<u64>,
+}
+
+impl Fallback {
+    /// The FONTFALLBACK / FONTALT answer for `c` under settings `generation`, if asked already.
+    fn listed(&self, generation: u64, c: char) -> Option<Option<Face>> {
+        if self.listed_for == Some(generation) { self.listed.get(&c).cloned() } else { None }
+    }
+
+    /// Keep the FONTFALLBACK / FONTALT answer for `c` under settings `generation`; answers kept
+    /// under other settings are forgotten.
+    fn remember_listed(&mut self, generation: u64, c: char, face: Option<Face>) {
+        if self.listed_for != Some(generation) || self.listed.len() >= MAX_CACHED_CHARS {
+            self.listed.clear();
+            self.listed_for = Some(generation);
+        }
+        self.listed.insert(c, face);
+    }
 }
 
 /// Where a font file's bytes come from.
@@ -955,16 +976,22 @@ pub fn find(name: &str) -> Option<Face> {
     if is_stroke_name(&k) {
         return None;
     }
-    let mut g = lock();
-    if let Some(r) = g.resolved.get(&k) {
-        return r.clone();
+    lock().find_key(k)
+}
+
+impl Db {
+    /// [`find`] by lookup key (not a stroke-font name), with the table locked.
+    fn find_key(&mut self, k: String) -> Option<Face> {
+        if let Some(r) = self.resolved.get(&k) {
+            return r.clone();
+        }
+        let r = self.lookup(&k);
+        if self.resolved.len() >= MAX_CACHED_NAMES {
+            self.resolved.clear();
+        }
+        self.resolved.insert(k, r.clone());
+        r
     }
-    let r = g.lookup(&k);
-    if g.resolved.len() >= MAX_CACHED_NAMES {
-        g.resolved.clear();
-    }
-    g.resolved.insert(k, r.clone());
-    r
 }
 
 /// The installed font file with this stem (`DejaVuSans`, `NotoSansCJK-Regular`; case and an
@@ -980,10 +1007,13 @@ pub fn installed_font_path(stem: &str) -> Option<PathBuf> {
 struct Prefs {
     alt: String,
     fallback: Vec<String>,
+    /// Moves on every change of `alt` or `fallback`: answers [`fallback_for`] kept for other
+    /// settings no longer count.
+    generation: u64,
 }
 
 fn prefs() -> MutexGuard<'static, Prefs> {
-    static P: Mutex<Prefs> = Mutex::new(Prefs { alt: String::new(), fallback: Vec::new() });
+    static P: Mutex<Prefs> = Mutex::new(Prefs { alt: String::new(), fallback: Vec::new(), generation: 0 });
     P.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -1005,7 +1035,9 @@ pub fn font_alt() -> String {
 
 /// Set FONTALT ("" or "." clears it).
 pub fn set_font_alt(name: &str) {
-    prefs().alt = clean_name(name);
+    let mut p = prefs();
+    p.alt = clean_name(name);
+    p.generation += 1;
 }
 
 /// FONTFALLBACK: fonts tried first for characters a text's font lacks, comma-separated.
@@ -1015,7 +1047,9 @@ pub fn fallback_fonts() -> String {
 
 /// Set FONTFALLBACK from a comma- or semicolon-separated list ("" or "." clears it).
 pub fn set_fallback_fonts(list: &str) {
-    prefs().fallback = split_list(list);
+    let mut p = prefs();
+    p.fallback = split_list(list);
+    p.generation += 1;
 }
 
 /// Characters worth a fallback search (not spaces, controls or private-use code points).
@@ -1026,20 +1060,37 @@ fn wants_fallback(c: char) -> bool {
 
 /// A face that has `c`, for text whose own font lacks it: FONTFALLBACK fonts, then FONTALT,
 /// then installed fonts (wide-coverage CJK fonts first). Bounded and cached.
+///
+/// Text shaping asks once per character a text's font lacks, every time a view is built, so the
+/// FONTFALLBACK / FONTALT answer is cached per character too (it cost a name lookup and a glyph
+/// test per listed font, two to three times the search's cached answer). A font change forgets
+/// it with the search state; a settings change by its generation.
 pub fn fallback_for(c: char) -> Option<Face> {
     if !wants_fallback(c) {
         return None;
     }
-    let (list, alt) = {
-        let p = prefs();
-        (p.fallback.clone(), p.alt.clone())
-    };
-    for n in list.iter().chain(std::iter::once(&alt)) {
-        if let Some(f) = find(n).filter(|f| f.has_glyph(c)) {
-            return Some(f);
-        }
-    }
+    let generation = prefs().generation;
     let mut g = lock();
+    let cached = g.fallback.listed(generation, c);
+    let listed = match cached {
+        Some(face) => face,
+        None => {
+            // The settings are read without the table locked (never one lock inside the other
+            // this way round); the faces are found under one lock with the cache they go into.
+            drop(g);
+            let (list, alt, generation) = {
+                let p = prefs();
+                (p.fallback.clone(), p.alt.clone(), p.generation)
+            };
+            g = lock();
+            let face = list.iter().chain(std::iter::once(&alt)).map(|n| key(n)).filter(|k| !is_stroke_name(k)).find_map(|k| g.find_key(k).filter(|f| f.has_glyph(c)));
+            g.fallback.remember_listed(generation, c, face.clone());
+            face
+        }
+    };
+    if listed.is_some() {
+        return listed;
+    }
     let i = g.search_fallback(c)?;
     g.fallback.faces.get(i).cloned()
 }
@@ -1679,6 +1730,31 @@ mod geometry_budget_tests {
         assert!(!shaped.is_empty());
         assert_eq!(shaped.glyphs, vec![contours]);
         assert!(shaped.text.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod fallback_list_tests {
+    use super::*;
+
+    /// The FONTFALLBACK / FONTALT answers [`fallback_for`] keeps per character count only for the
+    /// settings generation they were found under, and a full cache starts over instead of growing.
+    #[test]
+    fn listed_answers_count_only_for_the_settings_they_were_found_under() {
+        let face = Face { bytes: Arc::new(Vec::new()), index: 0 };
+        let mut f = Fallback::default();
+        assert!(f.listed(0, 'a').is_none(), "nothing kept yet");
+        f.remember_listed(1, 'a', Some(face.clone()));
+        f.remember_listed(1, 'b', None);
+        assert!(f.listed(1, 'a').is_some_and(|r| r.is_some_and(|x| x.same(&face))));
+        assert!(matches!(f.listed(1, 'b'), Some(None)), "a character no listed font has is kept too");
+        assert!(f.listed(2, 'a').is_none(), "changed settings ask again");
+        f.remember_listed(2, 'c', None);
+        assert!(f.listed(1, 'a').is_none(), "answers of the old settings are gone");
+        for c in (0x1_0000..=0x1_0000 + MAX_CACHED_CHARS as u32).filter_map(char::from_u32) {
+            f.remember_listed(2, c, None);
+        }
+        assert!(f.listed.len() <= MAX_CACHED_CHARS);
     }
 }
 
