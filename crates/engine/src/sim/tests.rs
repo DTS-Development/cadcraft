@@ -97,7 +97,7 @@ fn edit(ed: &mut Ed, rng: &mut Rng) {
     let d = &mut ed.doc;
     let hs = all_handles(d);
     let pick = |rng: &mut Rng| hs.get(rng.below(hs.len().max(1))).map(|(_, h)| *h);
-    match rng.below(16) {
+    match rng.below(17) {
         0 | 1 => {
             ed.next_h += 1;
             let mut e = line(ed.next_h, rng.below(100) as f64);
@@ -214,6 +214,14 @@ fn edit(ed: &mut Ed, rng: &mut Rng) {
         13 => d.header.set("LTSCALE", HVal::Real(rng.below(10) as f64 + 1.0)),
         // Each user's own: never shared.
         14 => d.header.set("CLAYER", HVal::Str(NAMES[rng.below(4)].into())),
+        15 => {
+            // A group naming a handle of 2^53 or more (a file's own can be that high).
+            let members = vec![pick(rng).unwrap_or(Handle(0x100)), Handle(BIG + rng.below(1000) as u64)];
+            match d.groups.iter_mut().find(|g| g.name == "G") {
+                Some(g) => g.members = members,
+                None => d.groups.push(cadcraft_doc::Group { name: "G".into(), description: String::new(), selectable: true, members }),
+            }
+        }
         _ => {
             if let Some(h) = pick(rng) {
                 let l = NAMES[rng.below(4)].to_string();
@@ -234,11 +242,12 @@ fn send(eds: &mut [Ed], srv: &mut Server, i: usize, rng: &mut Rng) {
     let size = encode_ops(&out.ops).to_string().len();
     assert_eq!(out.bytes, (max != usize::MAX).then_some(size));
     srv.rev += 1;
+    let ops = through_page(&out.ops);
     for (j, e) in eds.iter_mut().enumerate() {
         if j == i {
             e.inbox.push_back(Msg::Own(srv.rev));
         } else {
-            e.inbox.push_back(Msg::Other(out.base, srv.rev, out.ops.clone()));
+            e.inbox.push_back(Msg::Other(out.base, srv.rev, ops.clone()));
         }
     }
 }
@@ -587,4 +596,106 @@ fn whole_numbers_are_near_only_when_equal() {
     assert!(near(json!(7_u64), json!(7_u64)));
     assert!(near(json!([1.0, 2]), json!([1.000_000_000_000_000_2, 2])));
     assert!(!near(json!([1.0, 5_000_000_000_u64]), json!([1.0, 5_000_000_001_u64])));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Handles of 2^53 and more inside values (a page reads JSON numbers as doubles)
+
+/// The largest whole number below which a double holds every one, and an odd one above it (a
+/// double holds only even ones from 2^53 on): BIG plus an even number reads rounded too.
+const SAFE: u64 = (1 << 53) - 1;
+const BIG: u64 = (1 << 53) + 1;
+
+/// What reaches another editor through the page: the bundle's text read by `JSON.parse` and
+/// written again by `JSON.stringify` (a JS number is a double, so a whole number above 2^53
+/// comes rounded, and one of 2^64 or more as a fraction).
+fn through_page(ops: &[Reg]) -> Vec<Reg> {
+    fn js(v: &mut Value) {
+        match v {
+            Value::Number(n) if !n.is_f64() => {
+                let f = n.as_f64().unwrap_or(f64::NAN);
+                *v = if (0.0..18_446_744_073_709_551_616.0).contains(&f) {
+                    Value::from(f as u64)
+                } else if (-9_223_372_036_854_775_808.0..0.0).contains(&f) {
+                    Value::from(f as i64)
+                } else {
+                    Value::from(f)
+                };
+            }
+            Value::Array(a) => a.iter_mut().for_each(js),
+            Value::Object(m) => m.values_mut().for_each(js),
+            _ => {}
+        }
+    }
+    let mut v: Value = serde_json::from_str(&encode_ops(ops).to_string()).unwrap();
+    js(&mut v);
+    decode_ops(&v).unwrap()
+}
+
+/// Objects naming other objects by handle, each handle at or just below 2^53.
+fn big_refs(d: &mut Drawing, h: u64) {
+    use cadcraft_doc::{Constraint, ConstraintKind, GeomRef, Group, HatchLoop, Viewport};
+    let mut hatch: cadcraft_doc::Hatch =
+        serde_json::from_value(serde_json::json!({"pattern": "SOLID", "solid": true, "loops": [], "id": 0, "origin": {"x": 0.0, "y": 0.0}})).unwrap();
+    hatch.loops.push(HatchLoop {
+        vertices: Vec::new(),
+        outer: true,
+        boundary_flags: None,
+        sources: vec![Handle(BIG), Handle(SAFE), Handle(BIG + 2)],
+    });
+    hatch.associative = true;
+    d.model.push(Entity::new(Handle(h), EntityKind::Hatch(hatch)));
+    let dim = serde_json::json!({
+        "type": "dimension", "kind": "aligned", "defpt": Vec3::ZERO, "textMid": Vec3::ZERO,
+        "assoc": [
+            {"point": "p13", "handle": BIG, "snap": "start"},
+            {"point": "p14", "handle": SAFE, "snap": {"intersection": {"other": BIG + 4}}},
+        ],
+    });
+    d.model.push(Entity::new(Handle(h + 1), serde_json::from_value(dim).unwrap()));
+    let vp = Viewport { clip: Some(Handle(BIG + 6)), ..Default::default() };
+    if let Some(l) = d.layouts.first_mut() {
+        l.entities.push(Entity::new(Handle(h + 2), EntityKind::Viewport(vp)));
+    }
+    d.groups.push(Group { name: "Big".into(), description: String::new(), selectable: true, members: vec![Handle(0x100), Handle(BIG + 8)] });
+    d.constraints.push(Constraint {
+        id: 7,
+        kind: ConstraintKind::Fix,
+        refs: vec![GeomRef::whole(Handle(BIG + 10))],
+        name: String::new(),
+        expr: String::new(),
+    });
+    d.parametric.settings.bar_exceptions = vec![Handle(BIG + 12)];
+    d.parametric.settings.dim_exceptions = vec![Handle(SAFE)];
+}
+
+/// Handles of 2^53 and more inside an object's values reach the other editor as they were.
+#[test]
+fn big_handles_inside_values_survive_the_page() {
+    let start = base();
+    let mut a = Ed { st: SimState::new(&start, None, 0, 0), doc: start.clone(), inbox: VecDeque::new(), next_h: 0x10000 };
+    let mut b = Ed { st: SimState::new(&start, None, 0, 0), doc: start.clone(), inbox: VecDeque::new(), next_h: 0x20000 };
+    big_refs(&mut a.doc, 0x10001);
+    let out = a.st.take_outgoing(&a.doc, usize::MAX, usize::MAX).unwrap();
+    let ops = through_page(&out.ops);
+    a.st.ack(1, &mut a.doc).unwrap();
+    b.st.receive(out.base, 1, &ops, &mut b.doc).unwrap();
+    assert_eq!(canon(&b.doc), canon(&a.doc));
+    assert_eq!(canon(b.st.confirmed()), canon(a.st.confirmed()));
+    let g = b.doc.groups.iter().find(|g| g.name == "Big").expect("the group arrives");
+    assert_eq!(g.members, vec![Handle(0x100), Handle(BIG + 8)]);
+    assert_eq!(b.doc.constraints.last().map(|c| c.refs[0].handle), Some(Handle(BIG + 10)));
+    // Then a change of each: only the handles move.
+    for (h, by) in [(0x10001, 100), (0x10002, 200)] {
+        modify(&mut a.doc, Handle(h), |e| match &mut e.kind {
+            EntityKind::Hatch(x) => x.loops[0].sources[0].0 += by,
+            EntityKind::Dimension(x) => x.assoc[0].handle.0 += by,
+            _ => {}
+        });
+    }
+    let out = a.st.take_outgoing(&a.doc, usize::MAX, usize::MAX).unwrap();
+    let ops = through_page(&out.ops);
+    a.st.ack(2, &mut a.doc).unwrap();
+    b.st.receive(out.base, 2, &ops, &mut b.doc).unwrap();
+    assert_eq!(canon(&b.doc), canon(&a.doc));
 }

@@ -1,8 +1,45 @@
 use super::{Color, Deserialize, Serialize, Vec3};
 
 /// A database handle (DXF group 5), unique per drawing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Handle(pub u64);
+
+/// The largest whole number below which a JS number (a double) holds every one: 2^53 - 1.
+const JS_SAFE: u64 = (1 << 53) - 1;
+
+/// A number up to 2^53 - 1, its decimal digits from 2^53 on: a page reads a JSON number as a
+/// double, which would round it (simultaneous editing sends values naming objects through one).
+impl Serialize for Handle {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        if self.0 > JS_SAFE { s.collect_str(&self.0) } else { s.serialize_u64(self.0) }
+    }
+}
+
+/// Reads a whole number or its decimal digits (as a JSON map key a handle is always text).
+impl<'de> Deserialize<'de> for Handle {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Handle, D::Error> {
+        use serde::de::{Error, Unexpected, Visitor};
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Handle;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a handle: a whole number or its decimal digits")
+            }
+            fn visit_u64<E: Error>(self, v: u64) -> Result<Handle, E> {
+                Ok(Handle(v))
+            }
+            fn visit_i64<E: Error>(self, v: i64) -> Result<Handle, E> {
+                u64::try_from(v).map(Handle).map_err(|_| E::invalid_value(Unexpected::Signed(v), &self))
+            }
+            fn visit_str<E: Error>(self, v: &str) -> Result<Handle, E> {
+                // Digits only: `parse` would also take a leading `+`.
+                let n = (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).then(|| v.parse().ok()).flatten();
+                n.map(Handle).ok_or_else(|| E::invalid_value(Unexpected::Str(v), &self))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
 
 impl Handle {
     pub fn hex(self) -> String {
