@@ -7,15 +7,18 @@ pub struct Handle(pub u64);
 /// The largest whole number below which a JS number (a double) holds every one: 2^53 - 1.
 const JS_SAFE: u64 = (1 << 53) - 1;
 
-/// A number up to 2^53 - 1, its decimal digits from 2^53 on: a page reads a JSON number as a
-/// double, which would round it (simultaneous editing sends values naming objects through one).
+/// A number up to 2^53 - 1, its hex text (as [`Handle::hex`], what commands take) from 2^53 on: a
+/// page reads a JSON number as a double, which would round it (simultaneous editing sends values
+/// naming objects through one).
+///
+/// Not for map keys: JSON writes a number key as its decimal digits, which would read back as hex.
 impl Serialize for Handle {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        if self.0 > JS_SAFE { s.collect_str(&self.0) } else { s.serialize_u64(self.0) }
+        if self.0 > JS_SAFE { s.collect_str(&format_args!("{:X}", self.0)) } else { s.serialize_u64(self.0) }
     }
 }
 
-/// Reads a whole number or its decimal digits (as a JSON map key a handle is always text).
+/// Reads a whole number or hex text.
 impl<'de> Deserialize<'de> for Handle {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Handle, D::Error> {
         use serde::de::{Error, Unexpected, Visitor};
@@ -23,7 +26,7 @@ impl<'de> Deserialize<'de> for Handle {
         impl Visitor<'_> for V {
             type Value = Handle;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a handle: a whole number or its decimal digits")
+                f.write_str("a handle: a whole number or hex text")
             }
             fn visit_u64<E: Error>(self, v: u64) -> Result<Handle, E> {
                 Ok(Handle(v))
@@ -32,8 +35,8 @@ impl<'de> Deserialize<'de> for Handle {
                 u64::try_from(v).map(Handle).map_err(|_| E::invalid_value(Unexpected::Signed(v), &self))
             }
             fn visit_str<E: Error>(self, v: &str) -> Result<Handle, E> {
-                // Digits only: `parse` would also take a leading `+`.
-                let n = (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())).then(|| v.parse().ok()).flatten();
+                // Hex digits only: `from_str_radix` would also take a leading `+`.
+                let n = (!v.is_empty() && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| u64::from_str_radix(v, 16).ok()).flatten();
                 n.map(Handle).ok_or_else(|| E::invalid_value(Unexpected::Str(v), &self))
             }
         }

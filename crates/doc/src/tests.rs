@@ -765,40 +765,31 @@ fn dim_style_spellings_of_one_field_apply_once() {
     assert_eq!(st.text_height, want);
 }
 
-/// A handle is a JSON number up to 2^53 - 1 and its decimal digits from 2^53 on (a page would
-/// round the number); either reads, as does a map key, and nothing else does.
+/// A handle is a JSON number up to 2^53 - 1 and its hex text from 2^53 on (a page would round
+/// the number; commands take hex text); either reads, and nothing else does.
 #[test]
-fn big_handles_go_as_digits_and_numbers_still_read() {
+fn big_handles_go_as_hex_text_and_numbers_still_read() {
     use serde_json::json;
     let safe = (1u64 << 53) - 1;
     assert_eq!(serde_json::to_value(Handle(safe)).unwrap(), json!(safe));
-    assert_eq!(serde_json::to_value(Handle(safe + 1)).unwrap(), json!("9007199254740992"));
-    assert_eq!(serde_json::to_value(Handle(u64::MAX)).unwrap(), json!("18446744073709551615"));
+    assert_eq!(serde_json::to_value(Handle(safe + 1)).unwrap(), json!("20000000000000"));
+    assert_eq!(serde_json::to_value(Handle(u64::MAX)).unwrap(), json!("FFFFFFFFFFFFFFFF"));
     assert_eq!(serde_json::to_value(Handle(0x1F)).unwrap(), json!(31));
-    for h in [0, 0x1F, safe, safe + 1, safe + 2, u64::MAX] {
-        assert_eq!(serde_json::from_value::<Handle>(serde_json::to_value(Handle(h)).unwrap()).unwrap(), Handle(h));
+    for h in [0, 0x1F, safe, safe + 1, safe + 2, 0xABCD_EF01_2345_6789, u64::MAX] {
+        let v = serde_json::to_value(Handle(h)).unwrap();
+        if let Some(t) = v.as_str() {
+            assert_eq!(t, Handle(h).hex());
+        }
+        assert_eq!(serde_json::from_value::<Handle>(v).unwrap(), Handle(h));
+        assert_eq!(serde_json::from_str::<Handle>(&serde_json::to_string(&Handle(h)).unwrap()).unwrap(), Handle(h));
         // What an earlier build wrote: a number, whatever its size.
         assert_eq!(serde_json::from_value::<Handle>(json!(h)).unwrap(), Handle(h));
-        assert_eq!(serde_json::from_str::<Handle>(&h.to_string()).unwrap(), Handle(h));
     }
-    // Map keys are text either way.
-    let m: std::collections::BTreeMap<Handle, u8> = [(Handle(5), 1), (Handle(safe + 2), 2)].into();
-    let text = serde_json::to_string(&m).unwrap();
-    assert_eq!(text, r#"{"5":1,"9007199254740993":2}"#);
-    assert_eq!(serde_json::from_str::<std::collections::BTreeMap<Handle, u8>>(&text).unwrap(), m);
-    assert_eq!(serde_json::from_value::<std::collections::BTreeMap<Handle, u8>>(serde_json::to_value(&m).unwrap()).unwrap(), m);
-    for bad in [
-        json!(-1),
-        json!(1.5),
-        json!(1e300),
-        json!(""),
-        json!("+5"),
-        json!(" 5"),
-        json!("1F"),
-        json!("-1"),
-        json!("18446744073709551616"),
-        json!(null),
-    ] {
+    assert_eq!(serde_json::from_value::<Handle>(json!("20000000000001")).unwrap(), Handle(safe + 2));
+    assert_eq!(serde_json::from_value::<Handle>(json!("abc")).unwrap(), Handle(0xABC));
+    for bad in
+        [json!(-1), json!(1.5), json!(1e300), json!(""), json!("+5"), json!(" 5"), json!("0x5"), json!("-1"), json!("10000000000000000"), json!(null)]
+    {
         assert!(serde_json::from_value::<Handle>(bad.clone()).is_err(), "{bad}");
     }
 }
