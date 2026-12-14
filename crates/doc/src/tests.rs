@@ -765,6 +765,19 @@ fn dim_style_spellings_of_one_field_apply_once() {
     assert_eq!(st.text_height, want);
 }
 
+/// Why a `Handle` must not key a serialized map: JSON writes the key as decimal digits and the
+/// text reads back as hex, so the map comes back naming other objects (or fails).
+#[test]
+fn handle_map_keys_do_not_survive_json() {
+    use std::collections::BTreeMap;
+    let m = BTreeMap::from([(Handle(0x16), 1u8)]);
+    let text = serde_json::to_string(&m).unwrap();
+    assert_eq!(text, r#"{"22":1}"#);
+    let back: BTreeMap<Handle, u8> = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, BTreeMap::from([(Handle(0x22), 1u8)]));
+    assert_ne!(back, m);
+}
+
 /// A handle is a JSON number up to 2^53 - 1 and its hex text from 2^53 on (a page would round
 /// the number; commands take hex text); either reads, and nothing else does.
 #[test]

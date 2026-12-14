@@ -28,14 +28,17 @@ fn a_handle_in_geometry_names_the_same_object_to_a_command() {
         let mut s = session(target);
         let shown = s.execute("properties", &json!({ "handles": ["30"] })).unwrap();
         let src = shown.pointer("/objects/0/geometry/loops/0/sources/0").cloned().unwrap_or_else(|| panic!("{shown}"));
-        // Below 2^53 the number it always was.
+        // Below 2^53 the number it always was, from 2^53 on the hex text a command takes.
         if target < 1 << 53 {
             assert_eq!(src, json!(target));
+        } else {
+            assert_eq!(src, json!(Handle(target).hex()));
         }
         let back = s.execute("properties", &json!({ "handles": [src] })).unwrap();
         assert_eq!(handle_of(&back), Some(Handle(target).hex().as_str()), "{target:#x}: {src} → {back}");
         let listed = s.execute("entities", &json!({ "type": "Hatch" })).unwrap();
         let src = listed.pointer("/entities/0/geometry/loops/0/sources/0").cloned().unwrap();
+        assert_eq!(src, shown.pointer("/objects/0/geometry/loops/0/sources/0").cloned().unwrap());
         let back = s.execute("properties", &json!({ "handle": src })).unwrap();
         assert_eq!(handle_of(&back), Some(Handle(target).hex().as_str()), "{target:#x}: {src} → {back}");
     }

@@ -11,7 +11,9 @@ const JS_SAFE: u64 = (1 << 53) - 1;
 /// page reads a JSON number as a double, which would round it (simultaneous editing sends values
 /// naming objects through one).
 ///
-/// Not for map keys: JSON writes a number key as its decimal digits, which would read back as hex.
+/// Not for map keys: JSON writes a number key as its decimal digits, which read back as hex, so
+/// even small handles change (`0x16` → `"22"` → `0x22`); `handle_map_keys_do_not_survive_json`
+/// in this crate's tests pins that down.
 impl Serialize for Handle {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         if self.0 > JS_SAFE { s.collect_str(&format_args!("{:X}", self.0)) } else { s.serialize_u64(self.0) }
@@ -35,7 +37,8 @@ impl<'de> Deserialize<'de> for Handle {
                 u64::try_from(v).map(Handle).map_err(|_| E::invalid_value(Unexpected::Signed(v), &self))
             }
             fn visit_str<E: Error>(self, v: &str) -> Result<Handle, E> {
-                // Hex digits only: `from_str_radix` would also take a leading `+`.
+                // Hex digits only: `from_str_radix` would also take a leading `+`. Lower case reads
+                // too, as `Handle::parse_hex` (what commands use) takes it; writing is upper case.
                 let n = (!v.is_empty() && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| u64::from_str_radix(v, 16).ok()).flatten();
                 n.map(Handle).ok_or_else(|| E::invalid_value(Unexpected::Str(v), &self))
             }
