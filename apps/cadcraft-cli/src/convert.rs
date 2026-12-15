@@ -18,6 +18,9 @@ pub(crate) fn convert(a: &ConvertArgs, io: &mut Streams) -> Result {
     {
         io.errln(format_args!("{m}"));
     }
+    if super::v2d::is_v2d(&a.output) {
+        return super::v2d::export(&mut s, &a.output, io);
+    }
     let window = export_window(&s, framing, None)?;
     export_framed(&s, &a.output, window, io)
 }

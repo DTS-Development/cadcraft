@@ -29,6 +29,9 @@ pub(crate) enum CliError {
     NotUnicode(std::path::PathBuf),
     #[error("cannot connect to {addr}: {source}")]
     McpConnect { addr: String, source: std::io::Error },
+    /// A light view (`.v2d`) that cannot be written.
+    #[error("{0}")]
+    V2d(String),
     /// An `--automation-*-root` that cannot be opened (missing, a file, a link that escapes).
     #[error("{0}")]
     AutomationRoots(String),

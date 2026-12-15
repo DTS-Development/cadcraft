@@ -20,6 +20,7 @@ mod perf;
 mod roundtrip;
 mod run;
 mod sample;
+mod v2d;
 
 #[cfg(test)]
 use args::Framing;
