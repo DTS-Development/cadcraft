@@ -3943,9 +3943,11 @@ fn a_gzip_compressed_dwg_is_refused_and_told_apart_by_its_content() {
     let dxf = write(&sample(), "a.dxf").unwrap();
     assert!(!holds_dwg(&dxf) && !holds_dwg(&gzip(&dxf)));
     // Empty gzip members in front of the compressed DWG: the check reads on into the next member.
-    let padded = |inner: &[u8]| [vec![gzip(&[]); 60].concat(), gzip(inner)].concat();
-    assert!(holds_dwg(&padded(&dwg)) && !holds_dwg(&padded(&dxf)));
-    assert!(read(&padded(&dwg), "a.dxf").unwrap_err().to_string().contains("holds a DWG"));
+    for empties in [1, 60] {
+        let padded = |inner: &[u8]| [vec![gzip(&[]); empties].concat(), gzip(inner)].concat();
+        assert!(holds_dwg(&padded(&dwg)) && !holds_dwg(&padded(&dxf)), "{empties} empty members");
+        assert!(read(&padded(&dwg), "a.dxf").unwrap_err().to_string().contains("holds a DWG"));
+    }
     // A stream too short or damaged to unpack holds nothing; reading it fails on its own.
     assert!(!holds_dwg(&[0x1f, 0x8b]) && !holds_dwg(&[0x1f, 0x8b, 8, 0, 0, 0]));
 }
