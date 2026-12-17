@@ -107,12 +107,13 @@ pub fn read_within(bytes: &[u8], name: impl AsRef<Path>, max_unpacked: usize) ->
 }
 
 /// The most a gzip-compressed drawing unpacks to: what the engine opens from a plain file
-/// (`cadcraft_engine::cmd::file::MAX_DRAWING_BYTES`, kept equal by hand: the engine reaches io
+/// (`cadcraft_engine::cmd::file::MAX_DRAWING_BYTES`, held equal by an engine test: the engine reaches io
 /// through hooks only), so compression doesn't let a larger drawing in.
 pub const MAX_UNPACKED: usize = 512 << 20;
 
 /// Whether `bytes` are a DWG (they start with `AC1`), as they are or gzip-compressed. Only the
-/// first bytes of a compressed file are unpacked. A host that opens DXF only refuses these by
+/// first bytes of a compressed file are unpacked, across its gzip members as [`read`] joins them,
+/// so empty members in front can't hide a DWG. A host that opens DXF only refuses these by
 /// their content; [`read`] refuses a compressed DWG itself.
 pub fn holds_dwg(bytes: &[u8]) -> bool {
     if !craft_svg::sniff::is_svgz(bytes) {
@@ -120,7 +121,7 @@ pub fn holds_dwg(bytes: &[u8]) -> bool {
     }
     let mut head = Vec::with_capacity(16);
     // A damaged stream that yields no head isn't a DWG here; reading it fails later.
-    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(flate2::read::GzDecoder::new(bytes), 16), &mut head);
+    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(flate2::read::MultiGzDecoder::new(bytes), 16), &mut head);
     head.starts_with(b"AC1")
 }
 

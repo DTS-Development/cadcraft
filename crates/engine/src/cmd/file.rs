@@ -1186,6 +1186,13 @@ mod tests {
     use crate::Session;
     use crate::temp_dir::TempDir;
 
+    /// A gzip-compressed DXF unpacks to no more than a plain file opens: the two limits live in
+    /// separate crates (io plugs in through hooks), so this keeps them equal.
+    #[test]
+    fn a_compressed_drawing_unpacks_to_no_more_than_a_plain_one_opens() {
+        assert_eq!(super::MAX_DRAWING_BYTES, cadcraft_io::MAX_UNPACKED);
+    }
+
     /// Whether the `.bak` name is taken is asked without following a link there: a dangling link
     /// counts as taken, so a file that doesn't look like a drawing leaves it alone.
     #[cfg(unix)]
