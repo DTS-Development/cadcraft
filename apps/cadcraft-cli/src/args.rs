@@ -543,7 +543,7 @@ fn dxf_flag_error(cli: &Cli) -> Option<UsageError> {
         (false, true) => "--gzip",
         (false, false) => return None,
     };
-    (cadcraft_io::Format::from_path(&c.output) != Some(cadcraft_io::Format::Dxf)).then(|| UsageError::NeedsDxf { flag, out: c.output.clone() })
+    (Format::from_path(&c.output) != Some(Format::Dxf)).then(|| UsageError::NeedsDxf { flag, out: c.output.clone() })
 }
 
 /// The automation roots confine the headless server only, as the other Craft apps' do.
