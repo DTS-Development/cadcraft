@@ -1389,10 +1389,8 @@ fn plan_unknown(
         }
     }
     let ents_end = recs.iter().find(|r| r.sec == "ENTITIES" && r.kind == "ENDSEC").map(|r| r.start);
-    let endblk = |name: &str| {
-        let i = recs.iter().position(|r| r.sec == "BLOCKS" && r.kind == "BLOCK" && val(body(r), 2).is_some_and(|n| up(&n) == up(name)))?;
-        recs.iter().skip(i).find(|r| r.kind == "ENDBLK").map(|r| r.start)
-    };
+    let ends = endblk_starts(recs, tags);
+    let endblk = |name: &str| ends.get(&up(name)).copied();
     let br = |name: &str| roles.get(&("BLOCK_RECORD".to_string(), up(name))).cloned();
     let first_at = |s: &cadcraft_doc::EntityStore| s.iter().find_map(|e| at.get(&e.handle.hex()).copied());
     let layouts = d.paper_space_layouts();
@@ -1441,6 +1439,34 @@ fn plan_unknown(
         }
     }
     out
+}
+
+/// Where each block's records end: the upper-case name of a BLOCK in the BLOCKS section → the
+/// start of the first ENDBLK at or after it. With the same name twice the first BLOCK wins; a
+/// BLOCK with no ENDBLK after it has no entry. One pass, so a drawing with many blocks (one
+/// anonymous block per DIMENSION) is not scanned once per block.
+fn endblk_starts(recs: &[Rec], tags: &[Tag]) -> HashMap<String, usize> {
+    let mut ends: HashMap<String, usize> = HashMap::new();
+    // Names whose first BLOCK has been seen and whose ENDBLK has not.
+    let mut open: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for r in recs {
+        if r.sec == "BLOCKS" && r.kind == "BLOCK" {
+            let body = tags.get(r.start + 1..r.end).unwrap_or(&[]);
+            if let Some(n) = val(body, 2).map(|n| up(&n))
+                && seen.insert(n.clone())
+            {
+                open.push(n);
+            }
+        }
+        // The ENDBLK search looks at every section, as the scan it replaces did.
+        if r.kind == "ENDBLK" {
+            for n in open.drain(..) {
+                ends.insert(n, r.start);
+            }
+        }
+    }
+    ends
 }
 
 /// The reactor handles a written record gains: the kept foreign ones (remapped) unless the record
@@ -1728,5 +1754,79 @@ mod hard_owner_tests {
         for (i, holder) in holders.iter().enumerate() {
             assert_eq!(holder, &format!("{i:X}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod endblk_tests {
+    use super::{Rec, Tag, endblk_starts, up, val, written_records};
+
+    /// The per-name scan `endblk_starts` replaced, kept here to compare against.
+    fn scan(recs: &[Rec], tags: &[Tag], name: &str) -> Option<usize> {
+        let body = |r: &Rec| tags.get(r.start + 1..r.end).unwrap_or(&[]);
+        let i = recs.iter().position(|r| r.sec == "BLOCKS" && r.kind == "BLOCK" && val(body(r), 2).is_some_and(|n| up(&n) == up(name)))?;
+        recs.iter().skip(i).find(|r| r.kind == "ENDBLK").map(|r| r.start)
+    }
+
+    fn rec(tags: &mut Vec<Tag>, kind: &str, name: Option<&str>) {
+        tags.push(Tag::s(0, kind));
+        if let Some(n) = name {
+            tags.push(Tag::s(2, n));
+        }
+        tags.push(Tag::s(8, "0"));
+    }
+
+    #[test]
+    fn same_end_as_the_scan_it_replaced() {
+        let mut t = Vec::new();
+        // A BLOCK record outside BLOCKS does not count.
+        rec(&mut t, "SECTION", Some("ENTITIES"));
+        rec(&mut t, "BLOCK", Some("OUTSIDE"));
+        rec(&mut t, "ENDBLK", None);
+        rec(&mut t, "ENDSEC", None);
+        rec(&mut t, "SECTION", Some("BLOCKS"));
+        rec(&mut t, "BLOCK", Some("*Model_Space"));
+        rec(&mut t, "ENDBLK", None);
+        // The same name twice, differing in case and spaces: the first wins.
+        rec(&mut t, "BLOCK", Some("Dup"));
+        rec(&mut t, "LINE", None);
+        rec(&mut t, "ENDBLK", None);
+        rec(&mut t, "BLOCK", Some(" DUP "));
+        rec(&mut t, "ENDBLK", None);
+        // A BLOCK before the previous one ends: both take the next ENDBLK.
+        rec(&mut t, "BLOCK", Some("A"));
+        rec(&mut t, "BLOCK", Some("b"));
+        rec(&mut t, "CIRCLE", None);
+        rec(&mut t, "ENDBLK", None);
+        // A BLOCK with no name.
+        rec(&mut t, "BLOCK", None);
+        rec(&mut t, "ENDBLK", None);
+        for i in 0..50 {
+            rec(&mut t, "BLOCK", Some(&format!("*D{i}")));
+            rec(&mut t, "LINE", None);
+            rec(&mut t, "ENDBLK", None);
+        }
+        // A BLOCK with no ENDBLK after it.
+        rec(&mut t, "BLOCK", Some("LAST"));
+        rec(&mut t, "ENDSEC", None);
+        rec(&mut t, "EOF", None);
+        let recs = written_records(&t);
+        let ends = endblk_starts(&recs, &t);
+        let mut names: Vec<String> = ["outside", "*MODEL_SPACE", "dup", "DUP", " Dup", "a", "B", "last", "missing", ""].map(String::from).to_vec();
+        names.extend((0..50).map(|i| format!("*d{i}")));
+        for n in &names {
+            assert_eq!(ends.get(&up(n)).copied(), scan(&recs, &t, n), "{n:?}");
+        }
+        // The first "Dup" ends at its own ENDBLK, before the second's.
+        let dup = ends.get("DUP").copied().unwrap();
+        assert!(
+            dup < recs
+                .iter()
+                .rfind(|r| r.kind == "BLOCK" && r.sec == "BLOCKS" && val(&t[r.start + 1..r.end], 2).as_deref() == Some(" DUP "))
+                .unwrap()
+                .start
+        );
+        assert!(!ends.contains_key("LAST") && !ends.contains_key("OUTSIDE"));
+        assert_eq!(ends.get("A"), ends.get("B"));
     }
 }
