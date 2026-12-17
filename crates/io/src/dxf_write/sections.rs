@@ -1363,17 +1363,22 @@ fn add_class_instance_counts(tags: &mut Vec<Tag>, target: Version) {
         }
     }
 
-    // One pass into a new list: inserting each missing count in place shifted every later tag,
-    // quadratic in the number of CLASS records.
-    // Tags move by value (no clone); the old and new buffers coexist while it runs. At most one
-    // group 91 is added per CLASS record, so that is all the room the new list needs beyond the old one.
-    let old = std::mem::take(tags);
-    tags.reserve(old.len() + classes);
-    let mut it = old.into_iter();
+    // Only the CLASS records change, and they sit together near the top: the span from the first
+    // to the end of the last is rebuilt in one pass and put back (inserting each missing count in
+    // place shifted every later tag, quadratic in the number of CLASS records). Rebuilding the
+    // whole list instead held two copies of every tag of the file at once.
+    let is_class = |t: &Tag| t.code == 0 && t.str() == "CLASS";
+    let Some(first) = tags.iter().position(is_class) else { return };
+    let last = tags.iter().rposition(is_class).unwrap_or(first);
+    let end = tags.iter().skip(last + 1).position(|t| t.code == 0).map_or(tags.len(), |i| last + 1 + i);
+    let span: Vec<Tag> = tags.drain(first..end).collect();
+    // At most one group 91 is added per CLASS record.
+    let mut out = Vec::with_capacity(span.len() + classes);
+    let mut it = span.into_iter();
     let mut pending = it.next();
     while let Some(t) = pending.take() {
         if t.code != 0 || t.str() != "CLASS" {
-            tags.push(t);
+            out.push(t);
             pending = it.next();
             continue;
         }
@@ -1393,17 +1398,20 @@ fn add_class_instance_counts(tags: &mut Vec<Tag>, target: Version) {
         for (i, t) in record.into_iter().enumerate() {
             let code = t.code;
             if i > 0 && code == 91 && !replaced {
-                tags.push(Tag::i(91, count));
+                out.push(Tag::i(91, count));
                 replaced = true;
                 continue;
             }
-            tags.push(t);
+            out.push(t);
             if i > 0 && code == 90 && !added {
-                tags.push(Tag::i(91, count));
+                out.push(Tag::i(91, count));
                 added = true;
             }
         }
     }
+    // Room for the added counts only, not the doubling `splice` would ask for.
+    tags.reserve_exact(out.len());
+    tags.splice(first..first, out);
 }
 
 /// Xref blocks (DXF Reference, BLOCK): bit 4 of group 70 and the external drawing's path in
@@ -1456,5 +1464,87 @@ mod class_count_tests {
         assert_eq!(&tags[..4], &[Tag::s(0, "CLASS"), Tag::s(1, "FOO"), Tag::i(90, 0), Tag::i(91, 1)]);
         assert_eq!(&tags[4..9], &[Tag::s(0, "CLASS"), Tag::s(1, "BAR"), Tag::i(90, 0), Tag::i(91, 0), Tag::i(91, 8)]);
         assert_eq!(tags.iter().filter(|t| t.code == 91).count(), 50_003);
+    }
+
+    /// The pass as it was, over the whole list into a new one: the span rebuilt in place must give
+    /// exactly what this gave.
+    fn whole_list(tags: &mut Vec<Tag>) {
+        let mut counts: HashMap<String, i64> = HashMap::new();
+        for t in tags.iter().filter(|t| t.code == 0 && t.str() != "CLASS") {
+            *counts.entry(t.str().to_ascii_uppercase()).or_default() += 1;
+        }
+        let mut out = Vec::new();
+        let mut record: Vec<Tag> = Vec::new();
+        let flush = |record: &mut Vec<Tag>, out: &mut Vec<Tag>| {
+            let class = record.first().is_some_and(|t| t.code == 0 && t.str() == "CLASS");
+            if !class {
+                out.append(record);
+                return;
+            }
+            let name = record.iter().skip(1).find(|t| t.code == 1).map(Tag::str).unwrap_or_default().to_ascii_uppercase();
+            let count = counts.get(&name).copied().unwrap_or(0);
+            let (mut added, mut replaced) = (record.iter().skip(1).any(|t| t.code == 91), false);
+            for (i, t) in record.drain(..).enumerate() {
+                let code = t.code;
+                if i > 0 && code == 91 && !replaced {
+                    out.push(Tag::i(91, count));
+                    replaced = true;
+                    continue;
+                }
+                out.push(t);
+                if i > 0 && code == 90 && !added {
+                    out.push(Tag::i(91, count));
+                    added = true;
+                }
+            }
+        };
+        for t in tags.drain(..) {
+            if t.code == 0 {
+                flush(&mut record, &mut out);
+            }
+            record.push(t);
+        }
+        flush(&mut record, &mut out);
+        *tags = out;
+    }
+
+    /// Tags before the first CLASS, a record that is not a CLASS between two, a CLASS without a
+    /// 90 or a 91, a 91 before the 90, lower-case names, and everything after the last CLASS.
+    #[test]
+    fn the_rebuilt_span_gives_what_the_whole_list_pass_gave() {
+        let mut tags = vec![Tag::i(999, 1), Tag::s(0, "SECTION"), Tag::s(2, "HEADER"), Tag::s(9, "$ACADVER"), Tag::s(1, "AC1032")];
+        tags.extend([Tag::s(0, "ENDSEC"), Tag::s(0, "SECTION"), Tag::s(2, "CLASSES")]);
+        tags.extend(record("CLASS", "ACDBDICTIONARYWDFLT", &[Tag::s(2, "AcDbDictionaryWithDefault"), Tag::i(280, 0)]));
+        tags.extend([Tag::s(0, "CLASS"), Tag::s(1, "image"), Tag::i(91, 4), Tag::i(90, 127), Tag::i(280, 0)]);
+        tags.extend([Tag::s(0, "NOT_A_CLASS"), Tag::i(90, 1), Tag::i(91, 2)]);
+        tags.extend([Tag::s(0, "CLASS"), Tag::s(1, "WIPEOUT"), Tag::i(280, 0)]);
+        tags.extend(record("CLASS", "LAYOUT", &[Tag::i(91, 9), Tag::i(281, 0)]));
+        tags.extend([Tag::s(0, "ENDSEC"), Tag::s(0, "SECTION"), Tag::s(2, "ENTITIES")]);
+        for kind in ["IMAGE", "image", "WIPEOUT", "LINE", "CLASS_LIKE"] {
+            tags.extend([Tag::s(0, kind), Tag::s(5, "1A"), Tag::i(90, 3), Tag::i(91, 3)]);
+        }
+        tags.extend([Tag::s(0, "ENDSEC"), Tag::s(0, "SECTION"), Tag::s(2, "OBJECTS"), Tag::s(0, "LAYOUT"), Tag::s(0, "LAYOUT")]);
+        tags.extend([Tag::s(0, "ENDSEC"), Tag::s(0, "EOF")]);
+        for target in [Version::R2018, Version::R2004, Version::R2000] {
+            let (mut span, mut whole) = (tags.clone(), tags.clone());
+            add_class_instance_counts(&mut span, target);
+            if target < Version::R2004 {
+                let mut in_class = false;
+                whole.retain(|t| {
+                    if t.code == 0 {
+                        in_class = t.str() == "CLASS";
+                    }
+                    !(in_class && t.code == 91)
+                });
+            } else {
+                whole_list(&mut whole);
+            }
+            assert_eq!(span, whole, "{target:?}");
+        }
+        // No CLASS record: nothing changes.
+        let mut plain = vec![Tag::s(0, "SECTION"), Tag::s(2, "ENTITIES"), Tag::s(0, "LINE"), Tag::i(91, 1), Tag::s(0, "ENDSEC")];
+        let before = plain.clone();
+        add_class_instance_counts(&mut plain, Version::R2018);
+        assert_eq!(plain, before);
     }
 }

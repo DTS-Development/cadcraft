@@ -1226,14 +1226,18 @@ pub(crate) fn finish(
     let merged_into: HashMap<String, &ForeignObject> = merged.iter().filter_map(|(kept, own)| Some((own.clone(), *objs.get(kept)?))).collect();
     let entities: HashSet<String> = all_entities(d).map(|e| e.handle.hex()).filter(|h| written.contains(h)).collect();
     let map = Map { f, alive, raw: objs.keys().cloned().collect(), roles, entities };
-    let mut out: Vec<Tag> = Vec::with_capacity(tags.len() + f.objects.iter().map(|o| o.tags.len() + 1).sum::<usize>());
+    // The records are moved, not cloned, into the new list: a record written as it was is taken
+    // out of `src` (left as a placeholder no later step reads), so its strings are not copied.
+    // Only the CLASS records `source_class_record` reads again at ENDSEC are never taken.
+    let mut src = std::mem::take(tags);
+    let mut out: Vec<Tag> = Vec::with_capacity(src.len() + f.objects.iter().map(|o| o.tags.len() + 1).sum::<usize>());
     let mut block = String::new();
     for r in &recs {
-        let b = body(r);
+        let b = src.get(r.start + 1..r.end).unwrap_or(&[]);
         if r.kind == "BLOCK" {
             block = up(&val(b, 2).unwrap_or_default());
         }
-        if source_class_record(f, r, &recs, tags, &class_names, &mut out) {
+        if source_class_record(f, r, &recs, &src, &class_names, &mut out) {
             continue;
         }
         if r.kind == "ENDSEC" && r.sec == "OBJECTS" {
@@ -1259,13 +1263,15 @@ pub(crate) fn finish(
             out.push(zero.clone());
             record(&map, &ur, ub, x.as_deref(), Some(extra), false, &mut out);
         }
-        out.extend(tags.get(r.start).cloned());
         let x = extra_for(f, &xd, r, b, &block);
         let joined = joined_into(&merged_into, b);
         if x.is_none() && Some(r.start) != root && joined.is_none() {
-            out.extend(b.iter().cloned());
+            let take = |t: &mut Tag| std::mem::replace(t, Tag::i(0, 0));
+            out.extend(src.get_mut(r.start).map(take));
+            out.extend(src.get_mut(r.start + 1..r.end).unwrap_or_default().iter_mut().map(take));
             continue;
         }
+        out.extend(src.get(r.start).cloned());
         record(&map, r, b, x.as_deref(), None, Some(r.start) == root, &mut out);
         if let Some(kept) = joined {
             join_entries(&map, b, kept, &mut out);
