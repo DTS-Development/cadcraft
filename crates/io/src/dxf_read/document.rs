@@ -45,15 +45,22 @@ pub(super) struct HandlePolicy<'a> {
     pub source_wins: bool,
 }
 
+/// Read the entity records `recs` onto the end of `out` (owner, paper flag, entity), in order.
+/// The caller's list is filled in place and reserved once, from the record count: an entity is
+/// several hundred bytes, and a list grown by doubling and then copied into another held two
+/// or three copies of every entity of a large file at once.
 pub(super) fn parse_entities(
     recs: &[(String, &[Tag])],
+    out: &mut Vec<(Option<String>, bool, Entity)>,
     d: &mut Drawing,
     rx: &mut Rx,
     skipped: &mut usize,
     table_cells_left: &mut usize,
     hp: &mut HandlePolicy<'_>,
-) -> Vec<(Option<String>, bool, Entity)> {
-    let mut out = Vec::new();
+) {
+    // The records that follow an entity (vertices, attributes, SEQEND) are not entities of
+    // their own; a polygon mesh's extra faces, which can outnumber its record, grow the list.
+    out.reserve(recs.iter().filter(|(k, _)| !matches!(k.as_str(), "VERTEX" | "ATTRIB" | "SEQEND")).count());
     let mut i = 0;
     while let Some((kind, tags)) = recs.get(i) {
         let t = T(tags);
@@ -121,7 +128,6 @@ pub(super) fn parse_entities(
             *skipped = skipped.saturating_add(1);
         }
     }
-    out
 }
 
 /// Read the BLOCKS section: the xref paths of external blocks, then each block's entities.
@@ -158,8 +164,10 @@ pub(super) fn read_blocks(
             }
             let body = recs.get(i + 1..j).unwrap_or(&[]);
             rx.block = Some(name.to_ascii_uppercase());
-            let ents = parse_entities(
+            let mut ents = Vec::new();
+            parse_entities(
                 body,
+                &mut ents,
                 d,
                 rx,
                 &mut n,

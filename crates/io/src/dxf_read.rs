@@ -188,14 +188,15 @@ fn read_budgeted(bytes: &[u8], mut table_cells_left: usize, curve_points: usize)
             // A damaged file may split its entities over several ENTITIES sections (#865).
             "ENTITIES" => {
                 let mut n = 0;
-                entities.extend(parse_entities(
+                parse_entities(
                     &record_slices(s.tags),
+                    &mut entities,
                     &mut d,
                     &mut rx,
                     &mut n,
                     &mut table_cells_left,
                     &mut HandlePolicy { seen: &mut seen_handles, reserved: &reserved_entity_handles, source_wins: true },
-                ));
+                );
                 count_skipped(&mut skipped, "ENTITIES", n);
             }
             "OBJECTS" => read_objects(s.tags, &mut objs, &mut layout_objs),
