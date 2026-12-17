@@ -92,15 +92,30 @@ fn ext(name: impl AsRef<Path>) -> String {
 }
 
 /// Read a drawing; the format comes from the content (DXF ASCII/binary, DWG) or the name
-/// (SVG and gzip-compressed SVGZ). A gzip-compressed drawing of another name ([`gzip`], as
-/// `cadcraft-cli convert --gzip` writes a DXF) is unpacked first.
+/// (SVG and gzip-compressed SVGZ). A gzip-compressed DXF of another name ([`gzip`], as
+/// `cadcraft-cli convert --gzip` writes it) is unpacked first, up to [`MAX_UNPACKED`]; a DWG is
+/// never read compressed ([`holds_dwg`]).
 pub fn read(bytes: &[u8], name: impl AsRef<Path>) -> Result<Drawing> {
     read_source(bytes, name.as_ref()).map(|(d, _)| d)
 }
 
 /// The most a gzip-compressed drawing unpacks to: what the engine opens from a plain file
-/// (`MAX_DRAWING_BYTES`), so compression doesn't let a larger drawing in.
-const MAX_UNPACKED: usize = 512 << 20;
+/// (`cadcraft_engine::cmd::file::MAX_DRAWING_BYTES`, kept equal by hand: the engine reaches io
+/// through hooks only), so compression doesn't let a larger drawing in.
+pub const MAX_UNPACKED: usize = 512 << 20;
+
+/// Whether `bytes` are a DWG (they start with `AC1`), as they are or gzip-compressed. Only the
+/// first bytes of a compressed file are unpacked. A host that opens DXF only refuses these by
+/// their content; [`read`] refuses a compressed DWG itself.
+pub fn holds_dwg(bytes: &[u8]) -> bool {
+    if !craft_svg::sniff::is_svgz(bytes) {
+        return bytes.starts_with(b"AC1");
+    }
+    let mut head = Vec::with_capacity(16);
+    // A damaged stream that yields no head isn't a DWG here; reading it fails later.
+    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(flate2::read::GzDecoder::new(bytes), 16), &mut head);
+    head.starts_with(b"AC1")
+}
 
 /// `bytes` gzip-compressed (a DXF becomes 8–15 times smaller). [`read`] unpacks it.
 pub fn gzip(bytes: &[u8]) -> Vec<u8> {
@@ -122,7 +137,13 @@ fn unpacked(bytes: &[u8], limit: usize) -> Result<std::borrow::Cow<'_, [u8]>> {
 pub(crate) fn read_source(bytes: &[u8], name: &Path) -> Result<(Drawing, Option<Vec<u8>>)> {
     // A gzip-compressed drawing is read as what it holds; SVGZ has its own reader.
     if craft_svg::sniff::is_svgz(bytes) && !matches!(Format::from_path(name), Some(Format::Svg | Format::Svgz)) {
-        return read_source(&unpacked(bytes, MAX_UNPACKED)?, name);
+        let inner = unpacked(bytes, MAX_UNPACKED)?;
+        // Compression is for DXF: a DWG is decoded on the server from a plain file only, so the
+        // content checks before this (the editor's, a server's input check) see what it is.
+        if craft_dwg::is_dwg(&inner) {
+            return Err(IoError::Format("this compressed drawing holds a DWG; only a DXF is read compressed".into()));
+        }
+        return read_source(&inner, name);
     }
     if craft_dwg::is_dwg(bytes) {
         let (dxf, notes) = craft_dwg::decode(bytes, craft_dwg::Limits::DEFAULT).map_err(dwg_error)?;

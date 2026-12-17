@@ -166,13 +166,20 @@ fn only_a_dxf_opens_whatever_the_name_or_content_says_otherwise() {
         assert!(err.starts_with("unsupported-format"), "{name}: {err}");
     }
     // A DWG under a .dxf name is not decoded in the browser either.
-    let err = app.host_open("plan.dxf", b"AC1015\0\0\0\0\0\0\0\0", Lock::default(), HostView::default()).unwrap_err();
+    let dwg = b"AC1015\0\0\0\0\0\0\0\0";
+    let err = app.host_open("plan.dxf", dwg, Lock::default(), HostView::default()).unwrap_err();
+    assert!(err.starts_with("unsupported-format"), "{err}");
+    // Nor a gzip-compressed one, which a compressed DXF's check would otherwise let through.
+    let err = app.host_open("plan.dxf", &cadcraft_io::gzip(dwg), Lock::default(), HostView::default()).unwrap_err();
     assert!(err.starts_with("unsupported-format"), "{err}");
     // Nothing was opened, replaced or re-locked.
     assert!(app.host_has(a));
     assert_eq!(app.session.docs.len(), 1);
     assert!(!hostlock::is_read_only());
     open(&mut app, "B.DXF", &dxf(2), plain());
+    // A gzip-compressed DXF (`cadcraft-cli convert --gzip`) opens as the DXF it holds.
+    let c = open(&mut app, "c.dxf", &cadcraft_io::gzip(&dxf(3)), plain());
+    assert!(app.host_has(c));
 }
 
 #[test]

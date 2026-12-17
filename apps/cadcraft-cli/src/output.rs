@@ -79,6 +79,9 @@ pub(crate) enum OutputError {
     NoModelView,
     #[error("{}: {source}", path.display())]
     Write { path: PathBuf, source: std::io::Error },
+    /// `--gzip` of a DXF larger than a compressed drawing may unpack to: nothing could read it back.
+    #[error("{}: the DXF is {size} bytes, more than the {} MiB a compressed drawing may unpack to, so it would not open; write it without --gzip", path.display(), cadcraft_io::MAX_UNPACKED >> 20)]
+    TooLargeToCompress { path: PathBuf, size: usize },
 }
 
 /// The model-space view of every open drawing, by drawing id (to tell whether commands changed it).
@@ -162,6 +165,10 @@ pub(crate) fn export_as(s: &Session, out: &Path, window: Option<Bounds2>, dxf: D
     } else {
         cadcraft_io::write_framed(d, out, window)?
     };
+    // A compressed DXF is read back only up to MAX_UNPACKED: a larger one fails here, not on open.
+    if dxf.gzip && bytes.len() > cadcraft_io::MAX_UNPACKED {
+        return Err(OutputError::TooLargeToCompress { path: out.to_path_buf(), size: bytes.len() }.into());
+    }
     // The plain bytes go as soon as they are compressed: a large drawing's DXF is hundreds of MB.
     let bytes = if dxf.gzip { cadcraft_io::gzip(&{ bytes }) } else { bytes };
     let folder = write_atomic(out, &bytes)?;

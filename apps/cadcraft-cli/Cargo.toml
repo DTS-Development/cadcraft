@@ -32,3 +32,5 @@ thiserror = { workspace = true }
 # in the binary.
 clap_complete = { workspace = true }
 clap_mangen = { workspace = true }
+# Unpacks `convert --gzip` output to check what it holds (tests/it/dxf_out.rs).
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

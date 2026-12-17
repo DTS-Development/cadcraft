@@ -3924,6 +3924,22 @@ fn a_gzip_compressed_dxf_is_unpacked_within_limits() {
 }
 
 #[test]
+fn a_gzip_compressed_dwg_is_refused_and_told_apart_by_its_content() {
+    // A DWG is decoded from a plain file only, so the checks that refuse a DWG by its first bytes
+    // (the editor's, a server's) can't be passed by compressing it.
+    let dwg = b"AC1032\0\0\0\0\0\0\0\0\0\0".to_vec();
+    for name in ["a.dxf", "a.dwg", "a"] {
+        let err = read(&gzip(&dwg), name).unwrap_err().to_string();
+        assert!(err.contains("holds a DWG"), "{name}: {err}");
+    }
+    assert!(holds_dwg(&dwg) && holds_dwg(&gzip(&dwg)));
+    let dxf = write(&sample(), "a.dxf").unwrap();
+    assert!(!holds_dwg(&dxf) && !holds_dwg(&gzip(&dxf)));
+    // A stream too short or damaged to unpack holds nothing; reading it fails on its own.
+    assert!(!holds_dwg(&[0x1f, 0x8b]) && !holds_dwg(&[0x1f, 0x8b, 8, 0, 0, 0]));
+}
+
+#[test]
 fn svgz_open_and_svg_export_follow_the_public_dispatch() {
     let source = format!("{SVG_PAGE}<line x1=\"1\" y1=\"2\" x2=\"9\" y2=\"7\"/></svg>");
     let drawing = read(&gzip_of(source.as_bytes()), "input.svgz").unwrap();

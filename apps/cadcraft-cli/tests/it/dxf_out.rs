@@ -41,6 +41,14 @@ fn binary_and_gzip_dxf_output_read_back_as_the_same_drawing() {
     assert!(binary.starts_with(b"AutoCAD Binary DXF\r\n\x1a\0") && binary.len() < ascii.len());
     assert!(gzip.starts_with(&[0x1f, 0x8b]) && gzip.len() * 2 < ascii.len(), "{} of {}", gzip.len(), ascii.len());
     assert!(both.starts_with(&[0x1f, 0x8b]));
+    // Each compressed file holds what the flag beside it asks for.
+    let unpack = |b: &[u8]| {
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(b), &mut out).unwrap();
+        out
+    };
+    assert!(std::str::from_utf8(&unpack(&gzip)).is_ok_and(|t| t.contains("SECTION")), "--gzip holds an ASCII DXF");
+    assert!(unpack(&both).starts_with(b"AutoCAD Binary DXF\r\n\x1a\0"), "--binary --gzip holds a binary DXF");
 
     let want = info(&ascii_path);
     for p in [&binary_path, &gzip_path, &both_path] {

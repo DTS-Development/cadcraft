@@ -15,6 +15,8 @@ cadcraft-doc = { workspace = true }
 craft-dxf = { workspace = true }
 craft-dwg = { workspace = true }
 craft-svg = { workspace = true }
+# Unpacks the first bytes of a gzip-compressed file (holds_dwg); craft-svg already builds it.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 craft-image-codecs = { workspace = true }
 cadcraft-render = { workspace = true }
 cadcraft-fonts = { workspace = true }

@@ -14,13 +14,14 @@ pub(crate) fn link(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>, url: &s
 }
 
 /// Why a host page's file is not opened, or `None` for a DXF: the name must end in `.dxf` and the
-/// content must not be a DWG (which starts with `AC1` and which the engine would decode here).
+/// content must not be a DWG (which starts with `AC1` and which the engine would decode here), as
+/// it is or gzip-compressed (a compressed DXF opens; [`cadcraft_io::holds_dwg`]).
 fn dxf_refusal(name: &str, bytes: &[u8]) -> Option<&'static str> {
     let dxf_name = name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("dxf"));
     if !dxf_name {
         return Some("unsupported-format: only .dxf drawings open");
     }
-    bytes.starts_with(b"AC1").then_some("unsupported-format: DWG is converted to DXF on the server before it is opened")
+    cadcraft_io::holds_dwg(bytes).then_some("unsupported-format: DWG is converted to DXF on the server before it is opened")
 }
 
 /// What a host page does with the one drawing it opened (PPM build). The page's open replaces the
