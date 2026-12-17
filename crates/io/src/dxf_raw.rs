@@ -1231,9 +1231,10 @@ pub(crate) fn finish(
     // Only the CLASS records `source_class_record` reads again at ENDSEC are never taken. The
     // tag array of `src` itself stays beside `out` until the loop ends.
     let mut src = std::mem::take(tags);
-    // Also room for what the writer adds before the list is written out, so none of it moves the
-    // whole list again: the source's CLASS records, a count (91) on every CLASS record
-    // (`add_class_instance_counts`) and the kept data store (`data_store`).
+    // Also room for most of what the writer adds before the list is written out, so it does not
+    // move the whole list again: the source's CLASS records, a count (91) on every CLASS record
+    // (`add_class_instance_counts`) and the kept data store (`data_store`). The few APPID records
+    // `add_appids` may add are not counted.
     let classes = f.classes.iter().map(|c| c.len() + 2).sum::<usize>() + recs.iter().filter(|r| r.kind == "CLASS").count();
     let store = if target_modern { f.data_store.len() + 3 } else { 0 };
     let objects = f.objects.iter().map(|o| o.tags.len() + 1).sum::<usize>();
