@@ -111,7 +111,7 @@ pub(crate) struct ConvertArgs {
     /// Write binary DXF instead of ASCII (DXF output only; about a third smaller)
     #[arg(long)]
     pub(crate) binary: bool,
-    /// gzip-compress the DXF output (DXF output only; 8-15 times smaller). CADCraft and
+    /// gzip-compress the DXF output (DXF output only; about 3-10 times smaller). CADCraft and
     /// cadcraft-cli read it back as DXF; other programs need it unpacked first
     #[arg(long)]
     pub(crate) gzip: bool,

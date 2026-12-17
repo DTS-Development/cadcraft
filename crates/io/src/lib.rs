@@ -96,7 +96,14 @@ fn ext(name: impl AsRef<Path>) -> String {
 /// `cadcraft-cli convert --gzip` writes it) is unpacked first, up to [`MAX_UNPACKED`]; a DWG is
 /// never read compressed ([`holds_dwg`]).
 pub fn read(bytes: &[u8], name: impl AsRef<Path>) -> Result<Drawing> {
-    read_source(bytes, name.as_ref()).map(|(d, _)| d)
+    read_within(bytes, name, MAX_UNPACKED)
+}
+
+/// [`read`], unpacking a gzip-compressed DXF to at most `max_unpacked` bytes (never more than
+/// [`MAX_UNPACKED`]). A host that caps the files it opens passes that cap, so a small compressed
+/// file can't bring in a larger drawing than a plain one could (the browser editor's is 256 MiB).
+pub fn read_within(bytes: &[u8], name: impl AsRef<Path>, max_unpacked: usize) -> Result<Drawing> {
+    read_source_within(bytes, name.as_ref(), max_unpacked.min(MAX_UNPACKED)).map(|(d, _)| d)
 }
 
 /// The most a gzip-compressed drawing unpacks to: what the engine opens from a plain file
@@ -117,33 +124,52 @@ pub fn holds_dwg(bytes: &[u8]) -> bool {
     head.starts_with(b"AC1")
 }
 
-/// `bytes` gzip-compressed (a DXF becomes 8–15 times smaller). [`read`] unpacks it.
+/// `bytes` gzip-compressed (a DXF becomes about 3–10 times smaller). [`read`] unpacks it.
+/// The fastest level: about 4 times faster than the default for about 14% more bytes, which
+/// keeps a large drawing's conversion inside a server's time limit.
 pub fn gzip(bytes: &[u8]) -> Vec<u8> {
-    craft_svg::svgz::compress(bytes)
+    use std::io::Write;
+    let mut z = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 4), flate2::Compression::fast());
+    // Writing to a Vec can't fail.
+    z.write_all(bytes).expect("gzip into memory");
+    z.finish().expect("gzip into memory")
 }
 
 /// What gzip-compressed `bytes` unpack to, within `limit` bytes. A gzip stream inside is refused,
 /// so what comes back is never unpacked again.
 fn unpacked(bytes: &[u8], limit: usize) -> Result<std::borrow::Cow<'_, [u8]>> {
-    craft_svg::svgz::inflate(bytes, limit).map_err(|e| match e {
+    let inner = craft_svg::svgz::inflate(bytes, limit).map_err(|e| match e {
         craft_svg::svgz::Error::TooLarge(_) => IoError::Format(format!("this compressed drawing unpacks to more than {} MiB", limit >> 20)),
         craft_svg::svgz::Error::Nested(_) => IoError::Format("this compressed drawing holds another compressed file".into()),
         _ => IoError::Format("this compressed drawing's gzip stream is damaged".into()),
+    })?;
+    // Unpacking grows the buffer by doubling; the spare room would stay through the whole parse.
+    Ok(match inner {
+        std::borrow::Cow::Owned(mut v) => {
+            v.shrink_to_fit();
+            std::borrow::Cow::Owned(v)
+        }
+        borrowed => borrowed,
     })
 }
 
 /// [`read`], also returning the DXF rendition a DWG was read through (`None` for other files),
 /// which the round-trip harness counts.
 pub(crate) fn read_source(bytes: &[u8], name: &Path) -> Result<(Drawing, Option<Vec<u8>>)> {
+    read_source_within(bytes, name, MAX_UNPACKED)
+}
+
+/// [`read_source`], unpacking a compressed DXF to at most `max_unpacked` bytes.
+fn read_source_within(bytes: &[u8], name: &Path, max_unpacked: usize) -> Result<(Drawing, Option<Vec<u8>>)> {
     // A gzip-compressed drawing is read as what it holds; SVGZ has its own reader.
     if craft_svg::sniff::is_svgz(bytes) && !matches!(Format::from_path(name), Some(Format::Svg | Format::Svgz)) {
-        let inner = unpacked(bytes, MAX_UNPACKED)?;
+        let inner = unpacked(bytes, max_unpacked)?;
         // Compression is for DXF: a DWG is decoded on the server from a plain file only, so the
         // content checks before this (the editor's, a server's input check) see what it is.
         if craft_dwg::is_dwg(&inner) {
             return Err(IoError::Format("this compressed drawing holds a DWG; only a DXF is read compressed".into()));
         }
-        return read_source(&inner, name);
+        return read_source_within(&inner, name, max_unpacked);
     }
     if craft_dwg::is_dwg(bytes) {
         let (dxf, notes) = craft_dwg::decode(bytes, craft_dwg::Limits::DEFAULT).map_err(dwg_error)?;

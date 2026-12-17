@@ -136,7 +136,9 @@ mod web {
     pub fn start() {
         eframe::WebLogger::init(log::LevelFilter::Info).ok();
         cadcraft_engine::cmd::file::set_io(cadcraft_engine::cmd::file::IoHooks {
-            read: |b, name| cadcraft_io::read(b, name).map_err(|e| e.to_string()),
+            // A compressed DXF unpacks no larger than the plain file the browser opens, so it can't
+            // bring in a drawing whose parse runs past the wasm memory limit.
+            read: |b, name| cadcraft_io::read_within(b, name, CadApp::MAX_OPEN_BYTES as usize).map_err(|e| e.to_string()),
             write: |d, name| cadcraft_io::write(d, name).map_err(|e| e.to_string()),
             plot: Some(|d, space, opts| cadcraft_io::plotter::plot(d, space, opts).map_err(|e| e.to_string())),
         });

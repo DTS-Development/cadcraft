@@ -3921,6 +3921,13 @@ fn a_gzip_compressed_dxf_is_unpacked_within_limits() {
     assert!(unpacked(&gzip(&dxf), dxf.len() - 1).unwrap_err().to_string().contains("unpacks to more than"));
     assert_eq!(unpacked(&gzip(&dxf), dxf.len()).unwrap().as_ref(), dxf.as_slice());
     assert!(read(&gzip(&gzip(&dxf)), "a.dxf").unwrap_err().to_string().contains("another compressed file"));
+    // A host's own cap (the browser's open limit) holds for what the file unpacks to.
+    assert!(read_within(&gzip(&dxf), "a.dxf", dxf.len() - 1).unwrap_err().to_string().contains("unpacks to more than"));
+    assert!(read_within(&gzip(&dxf), "a.dxf", dxf.len()).is_ok());
+    assert!(read_within(&dxf, "a.dxf", 1).is_ok(), "the cap is on unpacking only; a plain file is the host's to size");
+    // Unpacking leaves no spare room behind for the parse to carry.
+    let std::borrow::Cow::Owned(inner) = unpacked(&gzip(&dxf), MAX_UNPACKED).unwrap() else { panic!("unpacked into a new buffer") };
+    assert_eq!((inner.len(), inner.capacity()), (dxf.len(), dxf.len()));
 }
 
 #[test]
