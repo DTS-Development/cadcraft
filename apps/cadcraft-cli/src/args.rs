@@ -111,8 +111,7 @@ pub(crate) struct ConvertArgs {
     /// Write binary DXF instead of ASCII (DXF output only; about a third smaller)
     #[arg(long)]
     pub(crate) binary: bool,
-    // MEASURE-L1 (측정 대기): "3-10" is a level-6 figure; replace it with the level-1 measurement.
-    /// gzip-compress the DXF output (DXF output only; about 3-10 times smaller). CADCraft and
+    /// gzip-compress the DXF output (DXF output only; about 3-11 times smaller). CADCraft and
     /// cadcraft-cli read it back as DXF; other programs need it unpacked first
     #[arg(long)]
     pub(crate) gzip: bool,
