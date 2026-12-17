@@ -101,7 +101,8 @@ mod tests {
         let text = String::from_utf8(after.clone()).unwrap();
         assert!(!text.contains(" 40\r\n") && !text.contains(" 41\r\n") && !text.contains(" 42\r\n"), "{text}");
         // The constant width (43) and every other group stay, in order and with their line ends.
-        let kept = String::from_utf8(before.clone()).unwrap().replace(" 40\r\n0.0\r\n", "").replace(" 41\r\n0.0\r\n", "").replace(" 42\r\n0.0\r\n", "");
+        let kept =
+            String::from_utf8(before.clone()).unwrap().replace(" 40\r\n0.0\r\n", "").replace(" 41\r\n0.0\r\n", "").replace(" 42\r\n0.0\r\n", "");
         assert_eq!(text, kept);
         same_drawing(&before, &after);
     }
