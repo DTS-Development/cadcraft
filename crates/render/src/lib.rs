@@ -321,11 +321,14 @@ impl<'a> Builder<'a> {
             }
         }
     }
-    /// On screen, stroke font text whose every stroke spans two pixels or less can't be read: like
-    /// a TrueType glyph of an em under two pixels (`text::detail`), it is drawn coarse. Returns two
-    /// pixels in the strokes' units then, `None` for full detail: plots, exports and picks
-    /// (`min_dash` 0), and any larger stroke. The list is rebuilt for each zoom band, so zooming in
-    /// draws every stroke again.
+    /// On screen, stroke font text too small to read is drawn coarse, like a TrueType glyph of an
+    /// em under two pixels (`text::detail`): every stroke spans two pixels or less, and so does the
+    /// whole text across its line (the smaller side of its box, about the line height for upright
+    /// or vertical text), so text of short strokes at a readable height keeps them. "Two pixels"
+    /// is `min_dash` over the Frobenius norm of the transform, as `text::detail` takes it: about
+    /// 1.4 pixels for an unskewed view. Returns that length in the strokes' units, `None` for full
+    /// detail: plots, exports and picks (`min_dash` 0), and larger text. The list is rebuilt for
+    /// each zoom band, so zooming in draws every stroke again.
     fn tiny_strokes(&self, ctx: &Ctx, strokes: &[Vec<Vec2>]) -> Option<f64> {
         if self.plotting || !(self.opts.min_dash.is_finite() && self.opts.min_dash > 0.0) || strokes.is_empty() {
             return None;
@@ -341,7 +344,9 @@ impl<'a> Builder<'a> {
             let b = Bounds2::from_points(s.iter().copied());
             b.is_empty() || b.width().max(b.height()) <= two_px
         };
-        strokes.iter().all(small).then_some(two_px)
+        let all = Bounds2::from_points(strokes.iter().flatten().copied());
+        let thin = all.is_empty() || all.width().min(all.height()) <= two_px;
+        (thin && strokes.iter().all(small)).then_some(two_px)
     }
     /// Strokes of [`Builder::tiny_strokes`] text as lines: each stroke stands for its first point,
     /// the point farthest from it and its last; strokes at most two pixels apart are joined into

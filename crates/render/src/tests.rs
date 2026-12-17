@@ -394,6 +394,10 @@ fn tiny_stroke_text_on_screen_is_lines_but_plots_and_close_zooms_keep_every_stro
     assert!(export.bounds.contains_box(&far.bounds));
     // Plotting at the same pixel size keeps every stroke.
     assert_eq!(all(&build_plot(&d, &Space::Model, &screen(1.0, None))), all(&export));
+    // Text of short strokes at a readable height: each stroke of ":" is a sixth of the cap
+    // height, under two pixels at 3.3 px an em, but the line is 5/6 of it tall: kept.
+    let colons = text_doc("CADCraft Stroke", "::::");
+    assert_eq!(all(&build(&colons, &Space::Model, &screen(0.3, None))), all(&build(&colons, &Space::Model, &Options::default())));
 }
 
 #[test]
