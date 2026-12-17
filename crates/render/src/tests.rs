@@ -366,6 +366,36 @@ fn small_filled_text_on_screen_is_simplified_but_plots_keep_full_detail() {
     );
 }
 
+/// Stroke font text with every stroke at most two pixels is drawn as a few lines on screen, like
+/// a TrueType glyph's box; plots, exports and a closer zoom keep every stroke.
+#[test]
+fn tiny_stroke_text_on_screen_is_lines_but_plots_and_close_zooms_keep_every_stroke() {
+    let d = text_doc("CADCraft Stroke", "ABCDEFGHOS");
+    let points = |l: &DisplayList| l.prims.iter().map(|p| l.points(p).len()).sum::<usize>();
+    let all = |l: &DisplayList| l.prims.iter().flat_map(|p| l.points(p).to_vec()).collect::<Vec<_>>();
+    let export = build(&d, &Space::Model, &Options::default());
+    assert!(export.prims.iter().all(|p| p.kind == Kind::Polyline) && points(&export) > 60, "{}", points(&export));
+    // Ten pixels a unit of text height: every stroke, exactly as exported.
+    let close = build(&d, &Space::Model, &screen(0.1, None));
+    assert_eq!(all(&close), all(&export));
+    // A pixel a unit: no stroke spans more than two pixels, so a few lines, over the same extent.
+    let tiny = build(&d, &Space::Model, &screen(1.0, None));
+    assert!(points(&tiny) < points(&export), "{} points on screen, {} exported", points(&tiny), points(&export));
+    assert!(tiny.prims.len() < export.prims.len() && tiny.prims.iter().all(|p| p.kind == Kind::Polyline));
+    assert!(
+        export.bounds.contains_box(&tiny.bounds) && tiny.bounds.width() > export.bounds.width() * 0.75,
+        "{:?} vs {:?}",
+        tiny.bounds,
+        export.bounds
+    );
+    // Eight units a pixel: the whole line of text is one polyline of a few points.
+    let far = build(&d, &Space::Model, &screen(8.0, None));
+    assert!(far.prims.len() == 1 && points(&far) <= 6, "{} prims, {} points", far.prims.len(), points(&far));
+    assert!(export.bounds.contains_box(&far.bounds));
+    // Plotting at the same pixel size keeps every stroke.
+    assert_eq!(all(&build_plot(&d, &Space::Model, &screen(1.0, None))), all(&export));
+}
+
 #[test]
 fn missing_font_falls_back_to_stroke() {
     let d = text_doc("NoSuchFontAnywhere.ttf", "OH");

@@ -275,8 +275,13 @@ impl<'a> Builder<'a> {
     }
     /// Shaped text: strokes as polylines; TrueType glyphs filled (TEXTFILL) or outlined.
     fn shaped(&mut self, ctx: &Ctx, color: Ink, lw: f32, sh: &cadcraft_fonts::Shaped) {
-        for s in &sh.strokes {
-            self.polyline(ctx, color, lw, s);
+        match self.tiny_strokes(ctx, &sh.strokes) {
+            Some(two_px) => self.stroke_lines(ctx, color, lw, &sh.strokes, two_px),
+            None => {
+                for s in &sh.strokes {
+                    self.polyline(ctx, color, lw, s);
+                }
+            }
         }
         if sh.glyphs.is_empty() {
             return;
@@ -315,6 +320,68 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+    }
+    /// On screen, stroke font text whose every stroke spans two pixels or less can't be read: like
+    /// a TrueType glyph of an em under two pixels (`text::detail`), it is drawn coarse. Returns two
+    /// pixels in the strokes' units then, `None` for full detail: plots, exports and picks
+    /// (`min_dash` 0), and any larger stroke. The list is rebuilt for each zoom band, so zooming in
+    /// draws every stroke again.
+    fn tiny_strokes(&self, ctx: &Ctx, strokes: &[Vec<Vec2>]) -> Option<f64> {
+        if self.plotting || !(self.opts.min_dash.is_finite() && self.opts.min_dash > 0.0) || strokes.is_empty() {
+            return None;
+        }
+        // The Frobenius norm bounds the largest stretch, as `text::detail` takes it.
+        let xf = &ctx.xf;
+        let stretch = xf.a.hypot(xf.b).hypot(xf.c.hypot(xf.d));
+        let two_px = self.opts.min_dash / stretch;
+        if !(two_px.is_finite() && two_px > 0.0) {
+            return None;
+        }
+        let small = |s: &Vec<Vec2>| {
+            let b = Bounds2::from_points(s.iter().copied());
+            b.is_empty() || b.width().max(b.height()) <= two_px
+        };
+        strokes.iter().all(small).then_some(two_px)
+    }
+    /// Strokes of [`Builder::tiny_strokes`] text as lines: each stroke stands for its first point,
+    /// the point farthest from it and its last; strokes at most two pixels apart are joined into
+    /// one polyline, and of its points only those a pixel or more from the one kept before are
+    /// kept (and its end). Text this small costs about a point per pixel of its length. Strokes of
+    /// fewer than two points draw nothing, as in [`Builder::polyline`].
+    fn stroke_lines(&mut self, ctx: &Ctx, color: Ink, lw: f32, strokes: &[Vec<Vec2>], two_px: f64) {
+        let px = two_px * 0.5;
+        let mut run: Vec<Vec2> = Vec::new();
+        // The last point passed over for being under a pixel from the kept one.
+        let mut tail: Option<Vec2> = None;
+        for s in strokes.iter().filter(|s| s.len() >= 2) {
+            let (Some(&first), Some(&last)) = (s.first(), s.last()) else { continue };
+            let far = s.iter().copied().max_by(|a, b| a.dist(first).total_cmp(&b.dist(first))).unwrap_or(last);
+            if tail.or_else(|| run.last().copied()).is_some_and(|end| end.dist(first) > two_px) {
+                self.line_run(ctx, color, lw, &mut run, tail.take());
+            }
+            for p in [first, far, last] {
+                if run.last().is_none_or(|q| q.dist(p) >= px) {
+                    run.push(p);
+                    tail = None;
+                } else {
+                    tail = Some(p);
+                }
+            }
+        }
+        self.line_run(ctx, color, lw, &mut run, tail);
+    }
+    /// Draw and empty one run of [`Builder::stroke_lines`], ending at `tail` when it was passed
+    /// over. A run of one point is drawn as a line of no length, so it still shows.
+    fn line_run(&mut self, ctx: &Ctx, color: Ink, lw: f32, run: &mut Vec<Vec2>, tail: Option<Vec2>) {
+        if let Some(t) = tail.filter(|t| run.last() != Some(t)) {
+            run.push(t);
+        }
+        if let [p] = run.as_slice() {
+            let p = *p;
+            run.push(p);
+        }
+        self.polyline(ctx, color, lw, run);
+        run.clear();
     }
     fn point(&mut self, ctx: &Ctx, color: Ink, p: Vec2) {
         let Ok(start) = u32::try_from(self.list.verts.len()) else { return };
