@@ -45,6 +45,26 @@ pub(super) struct HandlePolicy<'a> {
     pub source_wins: bool,
 }
 
+/// How many entities `parse_entities` can read from `recs`, at most. The records that follow an
+/// entity (vertices, attributes, SEQEND) are not entities of their own, except that a polygon
+/// mesh (POLYLINE 70 bit 16) becomes a 3D face per face: at most one per vertex (`mesh_faces`),
+/// so its vertices are counted and the list never grows past this.
+fn entity_capacity(recs: &[(String, &[Tag])]) -> usize {
+    let mut mesh = false;
+    let mut count = 0usize;
+    for (k, tags) in recs {
+        match k.as_str() {
+            "VERTEX" => count += usize::from(mesh),
+            "ATTRIB" | "SEQEND" => mesh = false,
+            _ => {
+                mesh = k == "POLYLINE" && T(tags).i(70).is_some_and(|f| f & 16 != 0 && f & 64 == 0);
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 /// Read the entity records `recs` onto the end of `out` (owner, paper flag, entity), in order.
 /// The caller's list is filled in place and reserved once, from the record count: an entity is
 /// several hundred bytes, and a list grown by doubling and then copied into another held two
@@ -58,9 +78,7 @@ pub(super) fn parse_entities(
     table_cells_left: &mut usize,
     hp: &mut HandlePolicy<'_>,
 ) {
-    // The records that follow an entity (vertices, attributes, SEQEND) are not entities of
-    // their own; a polygon mesh's extra faces, which can outnumber its record, grow the list.
-    out.reserve(recs.iter().filter(|(k, _)| !matches!(k.as_str(), "VERTEX" | "ATTRIB" | "SEQEND")).count());
+    out.reserve(entity_capacity(recs));
     let mut i = 0;
     while let Some((kind, tags)) = recs.get(i) {
         let t = T(tags);
@@ -445,5 +463,43 @@ pub(super) fn apply_sortents(
         } else if let Some(b) = d.blocks.get_mut(name.as_str()) {
             std::sync::Arc::make_mut(b).entities.sort_by_key(key);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A polygon mesh's faces (one per vertex at most, here exactly one) fit in the room reserved
+    /// up front, with the other entities; the vertices of a 2D polyline take none.
+    #[test]
+    fn the_reserved_room_holds_every_face_of_a_polygon_mesh() {
+        let vertex =
+            |x: f64, y: f64, flags: i64| [Tag::s(0, "VERTEX"), Tag::s(8, "0"), Tag::f(10, x), Tag::f(20, y), Tag::f(30, 0.0), Tag::i(70, flags)];
+        // 3×3, closed both ways (70 bits 1 and 32): nine faces from nine vertices.
+        let mut tags = vec![Tag::s(0, "POLYLINE"), Tag::s(8, "0"), Tag::i(66, 1), Tag::i(70, 16 | 1 | 32), Tag::i(71, 3), Tag::i(72, 3)];
+        for i in 0..9_i32 {
+            tags.extend(vertex(f64::from(i / 3), f64::from(i % 3), 64));
+        }
+        tags.push(Tag::s(0, "SEQEND"));
+        tags.extend([Tag::s(0, "LINE"), Tag::s(8, "0"), Tag::f(10, 0.0), Tag::f(20, 0.0), Tag::f(11, 1.0), Tag::f(21, 1.0)]);
+        tags.extend([Tag::s(0, "POLYLINE"), Tag::s(8, "0"), Tag::i(66, 1), Tag::i(70, 0)]);
+        for i in 0..3_i32 {
+            tags.extend(vertex(f64::from(i), 0.0, 0));
+        }
+        tags.push(Tag::s(0, "SEQEND"));
+        let recs = craft_dxf::record_slices(&tags);
+        assert_eq!(entity_capacity(&recs), 1 + 9 + 1 + 1);
+
+        let mut out = Vec::new();
+        let mut d = Drawing::new_imperial();
+        let (mut rx, mut skipped, mut cells) = (Rx::default(), 0, usize::MAX);
+        let (mut seen, reserved) = (HashSet::new(), HashSet::new());
+        let mut hp = HandlePolicy { seen: &mut seen, reserved: &reserved, source_wins: true };
+        parse_entities(&recs, &mut out, &mut d, &mut rx, &mut skipped, &mut cells, &mut hp);
+        assert_eq!(skipped, 0);
+        let faces = out.iter().filter(|(_, _, e)| matches!(e.kind, EntityKind::Face3d(_))).count();
+        assert_eq!((faces, out.len()), (9, 11));
+        assert!(out.len() <= entity_capacity(&recs));
     }
 }
