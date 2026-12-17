@@ -1367,17 +1367,20 @@ fn add_class_instance_counts(tags: &mut Vec<Tag>, target: Version) {
     // to the end of the last is rebuilt in one pass and put back (inserting each missing count in
     // place shifted every later tag, quadratic in the number of CLASS records). Rebuilding the
     // whole list instead held two copies of every tag of the file at once.
-    let is_class = |t: &Tag| t.code == 0 && t.str() == "CLASS";
+    let is_class = |t: &Tag| t.code == 0 && t.str_ref() == Some("CLASS");
     let Some(first) = tags.iter().position(is_class) else { return };
     let last = tags.iter().rposition(is_class).unwrap_or(first);
     let end = tags.iter().skip(last + 1).position(|t| t.code == 0).map_or(tags.len(), |i| last + 1 + i);
-    let span: Vec<Tag> = tags.drain(first..end).collect();
+    // The span's tags are moved out (placeholders left, replaced below), so the tail after it
+    // moves once, by the `splice`, not back and forth.
+    let span: Vec<Tag> = tags.get_mut(first..end).unwrap_or_default().iter_mut().map(|t| std::mem::replace(t, Tag::i(0, 0))).collect();
+    let span_len = span.len();
     // At most one group 91 is added per CLASS record.
     let mut out = Vec::with_capacity(span.len() + classes);
     let mut it = span.into_iter();
     let mut pending = it.next();
     while let Some(t) = pending.take() {
-        if t.code != 0 || t.str() != "CLASS" {
+        if !is_class(&t) {
             out.push(t);
             pending = it.next();
             continue;
@@ -1410,8 +1413,8 @@ fn add_class_instance_counts(tags: &mut Vec<Tag>, target: Version) {
         }
     }
     // Room for the added counts only, not the doubling `splice` would ask for.
-    tags.reserve_exact(out.len());
-    tags.splice(first..first, out);
+    tags.reserve_exact(out.len().saturating_sub(span_len));
+    tags.splice(first..end, out);
 }
 
 /// Xref blocks (DXF Reference, BLOCK): bit 4 of group 70 and the external drawing's path in
