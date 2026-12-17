@@ -424,6 +424,23 @@ fn tiny_rotated_stroke_text_is_measured_across_its_line() {
 }
 
 #[test]
+fn across_line_is_the_width_across_the_longest_direction_and_never_thin_when_it_cannot_be_measured() {
+    let v = Vec2::new;
+    // A 10 by 1 box turned 30 degrees is a unit across.
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let turned = [(0.0, 0.0), (10.0, 0.0), (10.0, 1.0), (0.0, 1.0)].map(|(x, y)| v(x * cos - y * sin, x * sin + y * cos));
+    assert!((across_line(&[turned.to_vec()]) - 1.0).abs() < 1e-9, "{}", across_line(&[turned.to_vec()]));
+    assert_eq!(across_line(&[vec![v(3.0, 4.0)]]), 0.0);
+    // Without points, or with a point not finite, or with squares that overflow: infinite.
+    assert_eq!(across_line(&[]), f64::INFINITY);
+    assert_eq!(across_line(&[vec![], vec![]]), f64::INFINITY);
+    assert_eq!(across_line(&[vec![v(0.0, 0.0), v(f64::NAN, 1.0)]]), f64::INFINITY);
+    assert_eq!(across_line(&[vec![v(0.0, 0.0)], vec![v(f64::INFINITY, 0.0)]]), f64::INFINITY);
+    assert_eq!(across_line(&[vec![v(0.0, 0.0), v(0.0, f64::NEG_INFINITY)]]), f64::INFINITY);
+    assert_eq!(across_line(&[vec![v(1e300, 1e300), v(-1e300, -1e300), v(1e300, -1e300)]]), f64::INFINITY);
+}
+
+#[test]
 fn missing_font_falls_back_to_stroke() {
     let d = text_doc("NoSuchFontAnywhere.ttf", "OH");
     let l = build(&d, &Space::Model, &Options::default());

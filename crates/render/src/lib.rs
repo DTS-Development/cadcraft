@@ -354,10 +354,19 @@ impl<'a> Builder<'a> {
     /// strokes at a readable height keeps them. "Two pixels"
     /// is `min_dash` over the Frobenius norm of the transform, as `text::detail` takes it: about
     /// 1.4 pixels for an unskewed view. Returns that length in the strokes' units, `None` for full
-    /// detail: plots, exports and picks (`min_dash` 0), and larger text. The list is rebuilt for
-    /// each zoom band, so zooming in draws every stroke again.
+    /// detail: plots, exports and picks (`min_dash` 0), text with a point not finite, and larger
+    /// text. The list is rebuilt for each zoom band, so zooming in draws every stroke again.
+    ///
+    /// Known limit: an MTEXT comes here one colour run at a time (`MTextPiece`), so a paragraph of
+    /// several lines in one colour is measured across all its lines, by the paragraph's height,
+    /// and is drawn in full longer than one line of the same size would be. Measuring each line
+    /// needs the line breaks from the fonts layout.
     fn tiny_strokes(&self, ctx: &Ctx, strokes: &[Vec<Vec2>]) -> Option<f64> {
         if self.plotting || !(self.opts.min_dash.is_finite() && self.opts.min_dash > 0.0) || strokes.is_empty() {
+            return None;
+        }
+        // Boxes leave out points that are not finite, so such text is never taken as thin.
+        if !strokes.iter().flatten().all(|p| p.is_finite()) {
             return None;
         }
         // The Frobenius norm bounds the largest stretch, as `text::detail` takes it.
