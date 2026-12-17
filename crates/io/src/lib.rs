@@ -128,9 +128,13 @@ pub fn holds_dwg(bytes: &[u8]) -> bool {
 /// `bytes` gzip-compressed (a DXF becomes about 3–10 times smaller). [`read`] unpacks it.
 /// The fastest level: about 4 times faster than the default for about 14% more bytes, which
 /// keeps a large drawing's conversion inside a server's time limit.
+// MEASURE-L1 (측정 대기): "3–10" is a level-6 figure, and "4 times", "14%" and the 0.36 behind the
+// starting capacity are C-zlib estimates; replace them with the miniz_oxide level-1 measurement.
 pub fn gzip(bytes: &[u8]) -> Vec<u8> {
     use std::io::Write;
-    let mut z = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 4), flate2::Compression::fast());
+    // Room for the largest level-1 ratio seen (0.36 of ASCII), so a large drawing isn't copied
+    // into a doubled buffer partway through.
+    let mut z = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 5 * 2), flate2::Compression::fast());
     // Writing to a Vec can't fail.
     z.write_all(bytes).expect("gzip into memory");
     z.finish().expect("gzip into memory")
