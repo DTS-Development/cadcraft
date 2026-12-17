@@ -344,9 +344,12 @@ impl<'a> Builder<'a> {
             let b = Bounds2::from_points(s.iter().copied());
             b.is_empty() || b.width().max(b.height()) <= two_px
         };
+        // Strokes first: readable text stops at its first long stroke, without a look at the rest.
+        if !strokes.iter().all(small) {
+            return None;
+        }
         let all = Bounds2::from_points(strokes.iter().flatten().copied());
-        let thin = all.is_empty() || all.width().min(all.height()) <= two_px;
-        (thin && strokes.iter().all(small)).then_some(two_px)
+        (all.is_empty() || all.width().min(all.height()) <= two_px).then_some(two_px)
     }
     /// Strokes of [`Builder::tiny_strokes`] text as lines: each stroke stands for its first point,
     /// the point farthest from it and its last; strokes at most two pixels apart are joined into
