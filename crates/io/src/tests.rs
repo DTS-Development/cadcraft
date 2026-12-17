@@ -3891,6 +3891,38 @@ fn svgz_checks_the_gzip_trailer_and_combines_members() {
     assert!(read(&corrupt, "a.svgz").is_err());
 }
 
+/// A gzip-compressed DXF, ASCII or binary, reads as the DXF it holds, whatever its name: what
+/// `cadcraft-cli convert --gzip` writes opens in the editor and in `info`.
+#[test]
+fn a_gzip_compressed_dxf_reads_as_the_dxf_it_holds() {
+    let d = sample();
+    for binary in [false, true] {
+        let dxf = write_with(&d, "a.dxf", &SaveOptions { version: None, binary }).unwrap();
+        let packed = gzip(&dxf);
+        assert!(packed.starts_with(&[0x1f, 0x8b]) && packed.len() < dxf.len(), "binary {binary}");
+        let plain = read(&dxf, "a.dxf").unwrap();
+        for name in ["a.dxf", "a.dxf.gz", "a"] {
+            let unpacked = read(&packed, name).unwrap();
+            assert_eq!(kinds(&unpacked), kinds(&plain), "binary {binary}, {name}");
+            assert_eq!(unpacked.model.iter().map(|e| &e.kind).collect::<Vec<_>>(), plain.model.iter().map(|e| &e.kind).collect::<Vec<_>>());
+        }
+    }
+}
+
+/// A damaged gzip stream, one that unpacks past the limit, and one holding another gzip stream are
+/// errors, never a partial drawing or a second unpacking.
+#[test]
+fn a_gzip_compressed_dxf_is_unpacked_within_limits() {
+    let dxf = write(&sample(), "a.dxf").unwrap();
+    let mut corrupt = gzip(&dxf);
+    let crc_offset = corrupt.len() - 8;
+    corrupt[crc_offset] ^= 1;
+    assert!(read(&corrupt, "a.dxf").unwrap_err().to_string().contains("damaged"));
+    assert!(unpacked(&gzip(&dxf), dxf.len() - 1).unwrap_err().to_string().contains("unpacks to more than"));
+    assert_eq!(unpacked(&gzip(&dxf), dxf.len()).unwrap().as_ref(), dxf.as_slice());
+    assert!(read(&gzip(&gzip(&dxf)), "a.dxf").unwrap_err().to_string().contains("another compressed file"));
+}
+
 #[test]
 fn svgz_open_and_svg_export_follow_the_public_dispatch() {
     let source = format!("{SVG_PAGE}<line x1=\"1\" y1=\"2\" x2=\"9\" y2=\"7\"/></svg>");

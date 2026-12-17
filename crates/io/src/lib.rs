@@ -92,14 +92,38 @@ fn ext(name: impl AsRef<Path>) -> String {
 }
 
 /// Read a drawing; the format comes from the content (DXF ASCII/binary, DWG) or the name
-/// (SVG and gzip-compressed SVGZ).
+/// (SVG and gzip-compressed SVGZ). A gzip-compressed drawing of another name ([`gzip`], as
+/// `cadcraft-cli convert --gzip` writes a DXF) is unpacked first.
 pub fn read(bytes: &[u8], name: impl AsRef<Path>) -> Result<Drawing> {
     read_source(bytes, name.as_ref()).map(|(d, _)| d)
+}
+
+/// The most a gzip-compressed drawing unpacks to: what the engine opens from a plain file
+/// (`MAX_DRAWING_BYTES`), so compression doesn't let a larger drawing in.
+const MAX_UNPACKED: usize = 512 << 20;
+
+/// `bytes` gzip-compressed (a DXF becomes 8–15 times smaller). [`read`] unpacks it.
+pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+    craft_svg::svgz::compress(bytes)
+}
+
+/// What gzip-compressed `bytes` unpack to, within `limit` bytes. A gzip stream inside is refused,
+/// so what comes back is never unpacked again.
+fn unpacked(bytes: &[u8], limit: usize) -> Result<std::borrow::Cow<'_, [u8]>> {
+    craft_svg::svgz::inflate(bytes, limit).map_err(|e| match e {
+        craft_svg::svgz::Error::TooLarge(_) => IoError::Format(format!("this compressed drawing unpacks to more than {} MiB", limit >> 20)),
+        craft_svg::svgz::Error::Nested(_) => IoError::Format("this compressed drawing holds another compressed file".into()),
+        _ => IoError::Format("this compressed drawing's gzip stream is damaged".into()),
+    })
 }
 
 /// [`read`], also returning the DXF rendition a DWG was read through (`None` for other files),
 /// which the round-trip harness counts.
 pub(crate) fn read_source(bytes: &[u8], name: &Path) -> Result<(Drawing, Option<Vec<u8>>)> {
+    // A gzip-compressed drawing is read as what it holds; SVGZ has its own reader.
+    if craft_svg::sniff::is_svgz(bytes) && !matches!(Format::from_path(name), Some(Format::Svg | Format::Svgz)) {
+        return read_source(&unpacked(bytes, MAX_UNPACKED)?, name);
+    }
     if craft_dwg::is_dwg(bytes) {
         let (dxf, notes) = craft_dwg::decode(bytes, craft_dwg::Limits::DEFAULT).map_err(dwg_error)?;
         // The decoder writes an elliptic hatch edge's angles in radians; DXF keeps degrees.
