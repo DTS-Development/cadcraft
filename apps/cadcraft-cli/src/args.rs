@@ -108,6 +108,13 @@ pub(crate) struct ConvertArgs {
     /// Allow an output that is an input file, replacing the original
     #[arg(long)]
     pub(crate) in_place: bool,
+    /// Write binary DXF instead of ASCII (DXF output only; about a third smaller)
+    #[arg(long)]
+    pub(crate) binary: bool,
+    /// gzip-compress the DXF output (DXF output only; 8-15 times smaller). CADCraft and
+    /// cadcraft-cli read it back as DXF; other programs need it unpacked first
+    #[arg(long)]
+    pub(crate) gzip: bool,
     #[command(flatten)]
     pub(crate) settings: Settings,
 }
@@ -437,6 +444,9 @@ enum UsageError {
     /// The framing flags choose what an image shows; a drawing file has nothing to frame.
     #[error("{flag} only applies to image output (png, svg, pdf), not `{}`", .out.display())]
     FramingNeedsImage { flag: &'static str, out: PathBuf },
+    /// `--binary` and `--gzip` choose how a DXF file is written.
+    #[error("{flag} only applies to DXF output, not `{}`", .out.display())]
+    NeedsDxf { flag: &'static str, out: PathBuf },
     /// The output is one of the input files, so writing it would replace the original.
     #[error("{} is an input file, so the result would replace the original: choose another output, or pass --in-place to overwrite it", .0.display())]
     OutIsInput(PathBuf),
@@ -451,7 +461,9 @@ impl UsageError {
     /// This error in clap's form, so it prints with the usual usage text.
     fn into_clap(self, cmd: &mut clap::Command) -> clap::Error {
         let kind = match self {
-            Self::FramingNeedsImage { .. } | Self::OutIsInput(_) | Self::AutomationRootsNeedHeadless => ErrorKind::ArgumentConflict,
+            Self::FramingNeedsImage { .. } | Self::NeedsDxf { .. } | Self::OutIsInput(_) | Self::AutomationRootsNeedHeadless => {
+                ErrorKind::ArgumentConflict
+            }
         };
         cmd.error(kind, self)
     }
@@ -521,6 +533,17 @@ fn framing_error(cli: &Cli) -> Option<UsageError> {
     };
     let (flag, out) = (framing.flag()?, out?);
     (!cadcraft_io::is_image(out)).then(|| UsageError::FramingNeedsImage { flag, out: out.to_path_buf() })
+}
+
+/// `convert --binary` or `--gzip` with an output that isn't DXF (the extension decides).
+fn dxf_flag_error(cli: &Cli) -> Option<UsageError> {
+    let Command::Convert(c) = &cli.command else { return None };
+    let flag = match (c.binary, c.gzip) {
+        (true, _) => "--binary",
+        (false, true) => "--gzip",
+        (false, false) => return None,
+    };
+    (cadcraft_io::Format::from_path(&c.output) != Some(cadcraft_io::Format::Dxf)).then(|| UsageError::NeedsDxf { flag, out: c.output.clone() })
 }
 
 /// The automation roots confine the headless server only, as the other Craft apps' do.
@@ -634,7 +657,7 @@ fn parse_with(mut cmd: clap::Command, args: &[OsString]) -> Result<Cli, clap::Er
     if let (Command::Run(r), Some((_, m))) = (&mut cli.command, matches.subcommand()) {
         (r.drawings, r.steps) = run_order(m);
     }
-    if let Some(e) = framing_error(&cli).or_else(|| out_is_input(&cli)).or_else(|| roots_need_headless(&cli)) {
+    if let Some(e) = framing_error(&cli).or_else(|| dxf_flag_error(&cli)).or_else(|| out_is_input(&cli)).or_else(|| roots_need_headless(&cli)) {
         if let Some(sub) = matches.subcommand_name().and_then(|n| cmd.find_subcommand_mut(n)) {
             return Err(e.into_clap(sub));
         }

@@ -144,8 +144,26 @@ pub(crate) fn export(s: &Session, out: &Path, io: &mut Streams) -> Result {
 }
 
 pub(crate) fn export_framed(s: &Session, out: &Path, window: Option<Bounds2>, io: &mut Streams) -> Result {
+    export_as(s, out, window, DxfOut::default(), io)
+}
+
+/// How `convert` writes a DXF output: `--binary`, `--gzip` (the arguments check the output is DXF).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DxfOut {
+    pub(crate) binary: bool,
+    pub(crate) gzip: bool,
+}
+
+/// [`export_framed`], writing a DXF output as `dxf` asks. The `wrote` line gives the size written.
+pub(crate) fn export_as(s: &Session, out: &Path, window: Option<Bounds2>, dxf: DxfOut, io: &mut Streams) -> Result {
     let d = s.doc()?;
-    let bytes = cadcraft_io::write_framed(d, out, window)?;
+    let bytes = if dxf.binary {
+        cadcraft_io::write_with(d, out, &cadcraft_io::SaveOptions { version: None, binary: true })?
+    } else {
+        cadcraft_io::write_framed(d, out, window)?
+    };
+    // The plain bytes go as soon as they are compressed: a large drawing's DXF is hundreds of MB.
+    let bytes = if dxf.gzip { cadcraft_io::gzip(&{ bytes }) } else { bytes };
     let folder = write_atomic(out, &bytes)?;
     report_new_folder(folder, io);
     io.errln(format_args!("wrote {} ({} bytes)", out.display(), bytes.len()));

@@ -558,6 +558,20 @@ fn repeated_and_combined_flags() {
                 Line("error: the following required arguments were not provided:"),
             ),
             case(
+                "--binary with an image output",
+                &["convert", "{b}", "{dir}/o.svg", "--binary"],
+                2,
+                Empty,
+                Line("error: --binary only applies to DXF output, not `{dir}/o.svg`"),
+            ),
+            case(
+                "--gzip with a dwg output",
+                &["convert", "{b}", "{dir}/o.dwg", "--gzip"],
+                2,
+                Empty,
+                Line("error: --gzip only applies to DXF output, not `{dir}/o.dwg`"),
+            ),
+            case(
                 "--window with a dxf output",
                 &["convert", "{b}", "{dir}/o.dxf", "--window", "0,0,1,1"],
                 2,
