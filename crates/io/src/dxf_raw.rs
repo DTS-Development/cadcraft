@@ -1228,7 +1228,8 @@ pub(crate) fn finish(
     let map = Map { f, alive, raw: objs.keys().cloned().collect(), roles, entities };
     // The records are moved, not cloned, into the new list: a record written as it was is taken
     // out of `src` (left as a placeholder no later step reads), so its strings are not copied.
-    // Only the CLASS records `source_class_record` reads again at ENDSEC are never taken.
+    // Only the CLASS records `source_class_record` reads again at ENDSEC are never taken. The
+    // tag array of `src` itself stays beside `out` until the loop ends.
     let mut src = std::mem::take(tags);
     // Also room for what the writer adds before the list is written out, so none of it moves the
     // whole list again: the source's CLASS records, a count (91) on every CLASS record
