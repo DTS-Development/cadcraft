@@ -283,7 +283,7 @@ pub fn check_bytes(bytes: &[u8], rel: &str, opts: &CorpusOptions) -> FileReport 
     }
     let start = Instant::now();
     let name = format!("source.{}", format.ext());
-    let opened = guard(|| crate::read_source(bytes, std::path::Path::new(&name)));
+    let opened = guard(|| crate::read_source_within(bytes, std::path::Path::new(&name), crate::MAX_UNPACKED));
     f.open_seconds = start.elapsed().as_secs_f64();
     let (d, dxf) = match opened {
         Ok(Ok(x)) => x,

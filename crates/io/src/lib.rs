@@ -135,9 +135,9 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
     // Room for the largest level-1 ratio seen (0.36 of ASCII), so a large drawing isn't copied
     // into a doubled buffer partway through.
     let mut z = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 5 * 2), flate2::Compression::fast());
-    // Writing to a Vec can't fail.
-    z.write_all(bytes).expect("gzip into memory");
-    z.finish().expect("gzip into memory")
+    // Writing to a Vec can't fail (as craft_svg::svgz::compress does it).
+    let _ = z.write_all(bytes);
+    z.finish().unwrap_or_default()
 }
 
 /// What gzip-compressed `bytes` unpack to, within `limit` bytes. A gzip stream inside is refused,
@@ -158,14 +158,9 @@ fn unpacked(bytes: &[u8], limit: usize) -> Result<std::borrow::Cow<'_, [u8]>> {
     })
 }
 
-/// [`read`], also returning the DXF rendition a DWG was read through (`None` for other files),
-/// which the round-trip harness counts.
-pub(crate) fn read_source(bytes: &[u8], name: &Path) -> Result<(Drawing, Option<Vec<u8>>)> {
-    read_source_within(bytes, name, MAX_UNPACKED)
-}
-
-/// [`read_source`], unpacking a compressed DXF to at most `max_unpacked` bytes.
-fn read_source_within(bytes: &[u8], name: &Path, max_unpacked: usize) -> Result<(Drawing, Option<Vec<u8>>)> {
+/// [`read_within`], also returning the DXF rendition a DWG was read through (`None` for other
+/// files), which the round-trip harness counts.
+pub(crate) fn read_source_within(bytes: &[u8], name: &Path, max_unpacked: usize) -> Result<(Drawing, Option<Vec<u8>>)> {
     // A gzip-compressed drawing is read as what it holds; SVGZ has its own reader.
     if craft_svg::sniff::is_svgz(bytes) && !matches!(Format::from_path(name), Some(Format::Svg | Format::Svgz)) {
         let inner = unpacked(bytes, max_unpacked)?;
