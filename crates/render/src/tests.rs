@@ -255,6 +255,11 @@ fn hostile_viewports_do_not_panic() {
 }
 
 fn text_doc(style_font: &str, value: &str) -> Drawing {
+    rotated_text_doc(style_font, value, 0.0)
+}
+
+/// [`text_doc`] with the text turned `rotation` radians.
+fn rotated_text_doc(style_font: &str, value: &str, rotation: f64) -> Drawing {
     let mut d = Drawing::new_imperial();
     d.text_styles.push(cadcraft_doc::TextStyle { name: "TT".into(), font: style_font.into(), ..Default::default() });
     d.add(
@@ -265,7 +270,7 @@ fn text_doc(style_font: &str, value: &str) -> Drawing {
             align_pt: None,
             height: 1.0,
             value: value.into(),
-            rotation: 0.0,
+            rotation,
             width_factor: 1.0,
             oblique: 0.0,
             style: "TT".into(),
@@ -397,6 +402,24 @@ fn tiny_stroke_text_on_screen_is_lines_but_plots_and_close_zooms_keep_every_stro
     // Text of short strokes at a readable height: each stroke of ":" is a sixth of the cap
     // height, under two pixels at 3.3 px an em, but the line is 5/6 of it tall: kept.
     let colons = text_doc("CADCraft Stroke", "::::");
+    assert_eq!(all(&build(&colons, &Space::Model, &screen(0.3, None))), all(&build(&colons, &Space::Model, &Options::default())));
+}
+
+#[test]
+fn tiny_rotated_stroke_text_is_measured_across_its_line() {
+    let points = |l: &DisplayList| l.prims.iter().map(|p| l.points(p).len()).sum::<usize>();
+    let all = |l: &DisplayList| l.prims.iter().flat_map(|p| l.points(p).to_vec()).collect::<Vec<_>>();
+    // Turned 30 degrees, a line of text a unit tall has a box about six units tall, but it is
+    // about a unit across its line: under two pixels at 1.2 units a pixel, so a few lines.
+    let d = rotated_text_doc("CADCraft Stroke", "ABCDEFGHOS", 30f64.to_radians());
+    let export = build(&d, &Space::Model, &Options::default());
+    assert!(export.bounds.height() > 4.0 && export.bounds.width() > 4.0, "{:?}", export.bounds);
+    let tiny = build(&d, &Space::Model, &screen(1.2, None));
+    assert!(points(&tiny) < points(&export), "{} points on screen, {} exported", points(&tiny), points(&export));
+    assert!(export.bounds.contains_box(&tiny.bounds));
+    // Plotting keeps every stroke, and so does turned text of short strokes at a readable height.
+    assert_eq!(all(&build_plot(&d, &Space::Model, &screen(1.2, None))), all(&export));
+    let colons = rotated_text_doc("CADCraft Stroke", "::::", 30f64.to_radians());
     assert_eq!(all(&build(&colons, &Space::Model, &screen(0.3, None))), all(&build(&colons, &Space::Model, &Options::default())));
 }
 

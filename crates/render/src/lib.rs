@@ -148,6 +148,30 @@ pub const MAX_BLOCK_EXPANSION: usize = 2_000_000;
 /// for a plot) is expected to hold a few tens of millions.
 pub const MAX_DISPLAY_POINTS: usize = 64_000_000;
 
+/// How wide `strokes` are across their longest direction (the principal axis of their points):
+/// for one line of text at any rotation, about its line height. A width measured in any one
+/// direction is never under the narrowest the strokes are, so text under two pixels by this
+/// measure fits in a strip two pixels wide. Infinite without points.
+fn across_line(strokes: &[Vec<Vec2>]) -> f64 {
+    let (n, sum) = strokes.iter().flatten().fold((0.0, Vec2::ZERO), |(n, s), p| (n + 1.0, s + *p));
+    if n < 1.0 {
+        return f64::INFINITY;
+    }
+    let mean = sum / n;
+    let (xx, yy, xy) = strokes.iter().flatten().fold((0.0, 0.0, 0.0), |(xx, yy, xy), p| {
+        let d = *p - mean;
+        (xx + d.x * d.x, yy + d.y * d.y, xy + d.x * d.y)
+    });
+    // The principal axis's angle; the width is measured along its normal.
+    let angle = 0.5 * (2.0 * xy).atan2(xx - yy);
+    let normal = Vec2::new(-angle.sin(), angle.cos());
+    let (lo, hi) = strokes.iter().flatten().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+        let t = (*p - mean).dot(normal);
+        (lo.min(t), hi.max(t))
+    });
+    hi - lo
+}
+
 impl<'a> Builder<'a> {
     /// `color` and `lw` as the plot style table prints them.
     fn styled(&self, color: Ink, lw: f32) -> (Ink, f32) {
@@ -323,8 +347,9 @@ impl<'a> Builder<'a> {
     }
     /// On screen, stroke font text too small to read is drawn coarse, like a TrueType glyph of an
     /// em under two pixels (`text::detail`): every stroke spans two pixels or less, and so does the
-    /// whole text across its line (the smaller side of its box, about the line height for upright
-    /// or vertical text), so text of short strokes at a readable height keeps them. "Two pixels"
+    /// whole text across its line (the smaller side of its box, or for rotated text the width
+    /// across its longest direction: about the line height of one line), so text of short
+    /// strokes at a readable height keeps them. "Two pixels"
     /// is `min_dash` over the Frobenius norm of the transform, as `text::detail` takes it: about
     /// 1.4 pixels for an unskewed view. Returns that length in the strokes' units, `None` for full
     /// detail: plots, exports and picks (`min_dash` 0), and larger text. The list is rebuilt for
@@ -349,7 +374,7 @@ impl<'a> Builder<'a> {
             return None;
         }
         let all = Bounds2::from_points(strokes.iter().flatten().copied());
-        (all.is_empty() || all.width().min(all.height()) <= two_px).then_some(two_px)
+        (all.is_empty() || all.width().min(all.height()) <= two_px || across_line(strokes) <= two_px).then_some(two_px)
     }
     /// Strokes of [`Builder::tiny_strokes`] text as lines: each stroke stands for its first point,
     /// the point farthest from it and its last; strokes at most two pixels apart are joined into
