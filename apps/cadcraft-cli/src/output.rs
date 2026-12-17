@@ -233,7 +233,15 @@ pub(crate) fn skipped_message(d: &cadcraft_engine::doc::Drawing, path: &str) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::read_note_messages;
+    use super::{OutputError, read_note_messages};
+
+    #[test]
+    fn a_dxf_too_large_to_compress_says_so_in_the_words_doc_convert_looks_for() {
+        // dts-craft doc-convert turns this failure into `cad-output-too-large` by this phrase.
+        let e = OutputError::TooLargeToCompress { path: "o.dxf".into(), size: 600_000_000 }.to_string();
+        assert!(e.contains("a compressed drawing may unpack to"), "{e}");
+        assert!(e.contains("512 MiB") && e.contains("600000000 bytes"), "{e}");
+    }
 
     #[test]
     fn read_notes_become_one_warning_each() {
