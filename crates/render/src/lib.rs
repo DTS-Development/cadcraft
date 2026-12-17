@@ -151,7 +151,7 @@ pub const MAX_DISPLAY_POINTS: usize = 64_000_000;
 /// How wide `strokes` are across their longest direction (the principal axis of their points):
 /// for one line of text at any rotation, about its line height. A width measured in any one
 /// direction is never under the narrowest the strokes are, so text under two pixels by this
-/// measure fits in a strip two pixels wide. Infinite without points.
+/// measure fits in a strip two pixels wide. Infinite without points or with one not finite.
 fn across_line(strokes: &[Vec<Vec2>]) -> f64 {
     let (n, sum) = strokes.iter().flatten().fold((0.0, Vec2::ZERO), |(n, s), p| (n + 1.0, s + *p));
     if n < 1.0 {
@@ -169,7 +169,9 @@ fn across_line(strokes: &[Vec<Vec2>]) -> f64 {
         let t = (*p - mean).dot(normal);
         (lo.min(t), hi.max(t))
     });
-    hi - lo
+    // A point that is not finite makes the width so too: then the text is not taken as thin.
+    let width = hi - lo;
+    if width.is_finite() { width } else { f64::INFINITY }
 }
 
 impl<'a> Builder<'a> {
