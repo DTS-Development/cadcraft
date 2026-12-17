@@ -1230,7 +1230,13 @@ pub(crate) fn finish(
     // out of `src` (left as a placeholder no later step reads), so its strings are not copied.
     // Only the CLASS records `source_class_record` reads again at ENDSEC are never taken.
     let mut src = std::mem::take(tags);
-    let mut out: Vec<Tag> = Vec::with_capacity(src.len() + f.objects.iter().map(|o| o.tags.len() + 1).sum::<usize>());
+    // Also room for what the writer adds before the list is written out, so none of it moves the
+    // whole list again: the source's CLASS records, a count (91) on every CLASS record
+    // (`add_class_instance_counts`) and the kept data store (`data_store`).
+    let classes = f.classes.iter().map(|c| c.len() + 2).sum::<usize>() + recs.iter().filter(|r| r.kind == "CLASS").count();
+    let store = if target_modern { f.data_store.len() + 3 } else { 0 };
+    let objects = f.objects.iter().map(|o| o.tags.len() + 1).sum::<usize>();
+    let mut out: Vec<Tag> = Vec::with_capacity(src.len() + objects + classes + store);
     let mut block = String::new();
     for r in &recs {
         let b = src.get(r.start + 1..r.end).unwrap_or(&[]);
@@ -1277,6 +1283,8 @@ pub(crate) fn finish(
             join_entries(&map, b, kept, &mut out);
         }
     }
+    // What is left of the source: placeholders and the records written with changes.
+    drop(src);
     add_appids(&mut out, &f.appids);
     let top = max_handle(&out).saturating_add(1);
     if let Some(t) = seed_index(&out).and_then(|i| out.get_mut(i))
