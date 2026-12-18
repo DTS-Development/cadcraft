@@ -1446,27 +1446,28 @@ fn plan_unknown(
 /// BLOCK with no ENDBLK after it has no entry. One pass, so a drawing with many blocks (one
 /// anonymous block per DIMENSION) is not scanned once per block.
 fn endblk_starts(recs: &[Rec], tags: &[Tag]) -> HashMap<String, usize> {
-    let mut ends: HashMap<String, usize> = HashMap::new();
+    // Every name whose first BLOCK has been seen, with its ENDBLK start once one follows.
+    let mut ends: HashMap<String, Option<usize>> = HashMap::new();
     // Names whose first BLOCK has been seen and whose ENDBLK has not.
     let mut open: Vec<String> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
     for r in recs {
         if r.sec == "BLOCKS" && r.kind == "BLOCK" {
             let body = tags.get(r.start + 1..r.end).unwrap_or(&[]);
             if let Some(n) = val(body, 2).map(|n| up(&n))
-                && seen.insert(n.clone())
+                && !ends.contains_key(&n)
             {
+                ends.insert(n.clone(), None);
                 open.push(n);
             }
         }
         // The ENDBLK search looks at every section, as the scan it replaces did.
         if r.kind == "ENDBLK" {
             for n in open.drain(..) {
-                ends.insert(n, r.start);
+                ends.insert(n, Some(r.start));
             }
         }
     }
-    ends
+    ends.into_iter().filter_map(|(n, e)| Some((n, e?))).collect()
 }
 
 /// The reactor handles a written record gains: the kept foreign ones (remapped) unless the record
@@ -1791,6 +1792,7 @@ mod endblk_tests {
         rec(&mut t, "BLOCK", Some("Dup"));
         rec(&mut t, "LINE", None);
         rec(&mut t, "ENDBLK", None);
+        let second_dup = t.len();
         rec(&mut t, "BLOCK", Some(" DUP "));
         rec(&mut t, "ENDBLK", None);
         // A BLOCK before the previous one ends: both take the next ENDBLK.
@@ -1801,31 +1803,38 @@ mod endblk_tests {
         // A BLOCK with no name.
         rec(&mut t, "BLOCK", None);
         rec(&mut t, "ENDBLK", None);
+        // A BLOCK whose name is empty.
+        rec(&mut t, "BLOCK", Some(""));
+        rec(&mut t, "ENDBLK", None);
         for i in 0..50 {
             rec(&mut t, "BLOCK", Some(&format!("*D{i}")));
             rec(&mut t, "LINE", None);
             rec(&mut t, "ENDBLK", None);
         }
+        // A BLOCK still open when BLOCKS ends takes the next ENDBLK, even in another section.
+        rec(&mut t, "BLOCK", Some("CROSS"));
+        rec(&mut t, "ENDSEC", None);
+        rec(&mut t, "SECTION", Some("OBJECTS"));
+        let cross_end = t.len();
+        rec(&mut t, "ENDBLK", None);
+        rec(&mut t, "ENDSEC", None);
+        rec(&mut t, "SECTION", Some("BLOCKS"));
         // A BLOCK with no ENDBLK after it.
         rec(&mut t, "BLOCK", Some("LAST"));
         rec(&mut t, "ENDSEC", None);
         rec(&mut t, "EOF", None);
         let recs = written_records(&t);
         let ends = endblk_starts(&recs, &t);
-        let mut names: Vec<String> = ["outside", "*MODEL_SPACE", "dup", "DUP", " Dup", "a", "B", "last", "missing", ""].map(String::from).to_vec();
+        let mut names: Vec<String> =
+            ["outside", "*MODEL_SPACE", "dup", "DUP", " Dup", "a", "B", "cross", "last", "missing", ""].map(String::from).to_vec();
         names.extend((0..50).map(|i| format!("*d{i}")));
         for n in &names {
             assert_eq!(ends.get(&up(n)).copied(), scan(&recs, &t, n), "{n:?}");
         }
         // The first "Dup" ends at its own ENDBLK, before the second's.
-        let dup = ends.get("DUP").copied().unwrap();
-        assert!(
-            dup < recs
-                .iter()
-                .rfind(|r| r.kind == "BLOCK" && r.sec == "BLOCKS" && val(&t[r.start + 1..r.end], 2).as_deref() == Some(" DUP "))
-                .unwrap()
-                .start
-        );
+        assert!(ends["DUP"] < second_dup);
+        assert!(ends.contains_key(""));
+        assert_eq!(ends.get("CROSS"), Some(&cross_end));
         assert!(!ends.contains_key("LAST") && !ends.contains_key("OUTSIDE"));
         assert_eq!(ends.get("A"), ends.get("B"));
     }
